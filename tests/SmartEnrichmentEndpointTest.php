@@ -9,6 +9,7 @@ use Http\Factory\Guzzle\StreamFactory;
 use PHPUnit\Framework\TestCase;
 use Taxora\Sdk\Endpoints\SmartEnrichmentEndpoint;
 use Taxora\Sdk\Enums\ApiVersion;
+use Taxora\Sdk\Enums\Language;
 use Taxora\Sdk\Enums\SmartEnrichmentMode;
 use Taxora\Sdk\Enums\SmartEnrichmentRejectionReason;
 use Taxora\Sdk\Enums\SmartEnrichmentStatus;
@@ -1263,6 +1264,191 @@ final class SmartEnrichmentEndpointTest extends TestCase
         self::assertSame([], $result->rejectedCandidates);
         self::assertFalse($result->hasRejectedCandidates());
         self::assertSame([], $result->toArray()['rejectedCandidates']);
+    }
+
+    public function testExportSendsTheRegisterNoteLocale(): void
+    {
+        $http = new SequenceHttpClient([
+            new Response(200, ['Content-Type' => 'text/csv; charset=UTF-8'], 'header-only'),
+            new Response(200, ['Content-Type' => 'text/csv; charset=UTF-8'], 'header-only'),
+        ]);
+        $endpoint = $this->createEndpoint($http);
+
+        $endpoint->export(onlyFound: false, locale: 'de');
+        $endpoint->export(locale: Language::ENGLISH);
+
+        self::assertSame('only_found=0&locale=de', $http->requests[0]->getUri()->getQuery());
+        self::assertSame('locale=en', $http->requests[1]->getUri()->getQuery());
+    }
+
+    public function testExportRejectsAnUnknownLocaleBeforeTheRequest(): void
+    {
+        $http = new SequenceHttpClient([]);
+
+        try {
+            $this->createEndpoint($http)->export(locale: 'fr');
+            $this->fail('Expected InvalidArgumentException to be thrown.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringContainsString('"fr"', $exception->getMessage());
+            self::assertCount(0, $http->requests);
+        }
+    }
+
+    public function testNotFoundResultCarriesRegisterFactsAndNote(): void
+    {
+        $http = new SequenceHttpClient([
+            new Response(200, ['Content-Type' => 'application/json'], json_encode([
+                'jobId' => 'job-borme',
+                'status' => 'not_found',
+                'vatNumber' => null,
+                'country' => 'ES',
+                'rejectedCandidates' => [['vatNumber' => 'ESB93983641', 'reason' => 'vat_invalid']],
+                'registerFacts' => [
+                    'source' => 'borme',
+                    'status' => 'newly_founded',
+                    'companyName' => 'DIRESA MAS BAR SOCIEDAD LIMITADA',
+                    'incorporatedOn' => '2026-09-02',
+                    'dissolvedOn' => null,
+                    'extinctOn' => null,
+                    'reason' => null,
+                    'successors' => [],
+                    'predecessors' => ['DISTRIBUCIONES REGION ESTE SOCIEDAD ANONIMA', ''],
+                    'predecessorRole' => 'split',
+                    'predecessorsExtinct' => true,
+                    'province' => 'VALENCIA/VALÈNCIA',
+                    'publications' => [[
+                        'id' => 'BORME-A-2026-182-46',
+                        'entry' => 422979,
+                        'date' => '2026-09-21',
+                        'url' => 'https://www.boe.es/diario_borme/txt.php?id=BORME-A-2026-182-46',
+                    ]],
+                ],
+                'registerNote' => [
+                    'event' => 'founded_by_split',
+                    'meaning' => 'vat_not_active_yet',
+                    'action' => 'ask_roi_and_recheck',
+                    'warning' => null,
+                    'severity' => 'info',
+                    'params' => [
+                        'date' => '2026-09-02',
+                        'related' => ['DISTRIBUCIONES REGION ESTE SOCIEDAD ANONIMA'],
+                        'relatedExtinct' => true,
+                        'vatNumber' => 'ESB93983641',
+                        'newName' => null,
+                        'previousName' => null,
+                    ],
+                    'source' => [
+                        'register' => 'borme',
+                        'id' => 'BORME-A-2026-182-46',
+                        'date' => '2026-09-21',
+                        'url' => 'https://www.boe.es/diario_borme/txt.php?id=BORME-A-2026-182-46',
+                    ],
+                    'text' => ['en' => 'Founded on 2 Sep 2026 by a split.', 'de' => 'Gegründet am 02.09.2026 durch Abspaltung.'],
+                ],
+            ], JSON_UNESCAPED_SLASHES)),
+        ]);
+
+        $result = $this->createEndpoint($http)->lookup('Diresa Mas Bar SL', 'ES')->result();
+
+        self::assertNotNull($result);
+        $facts = $result->registerFacts;
+        self::assertNotNull($facts);
+        self::assertSame('borme', $facts->source);
+        self::assertSame('newly_founded', $facts->status);
+        self::assertSame('2026-09-02', $facts->incorporatedOn);
+        self::assertSame(['DISTRIBUCIONES REGION ESTE SOCIEDAD ANONIMA'], $facts->predecessors);
+        self::assertTrue($facts->predecessorsExtinct);
+        self::assertNull($facts->proceeding);
+        self::assertCount(1, $facts->publications);
+        self::assertSame(422979, $facts->publications[0]->entry);
+
+        $note = $result->registerNote;
+        self::assertNotNull($note);
+        self::assertSame('founded_by_split', $note->event);
+        self::assertSame('vat_not_active_yet', $note->meaning);
+        self::assertSame('ask_roi_and_recheck', $note->action);
+        self::assertFalse($note->hasWarning());
+        self::assertSame('info', $note->severity);
+        self::assertSame('ESB93983641', $note->params['vatNumber']);
+        self::assertSame('borme', $note->source?->register);
+        self::assertSame('https://www.boe.es/diario_borme/txt.php?id=BORME-A-2026-182-46', $note->source?->url);
+        self::assertSame('Founded on 2 Sep 2026 by a split.', $note->text());
+        self::assertSame('Gegründet am 02.09.2026 durch Abspaltung.', $note->text(Language::GERMAN));
+        self::assertSame('Gegründet am 02.09.2026 durch Abspaltung.', $note->text('de'));
+
+        $array = $result->toArray();
+        self::assertSame('newly_founded', $array['registerFacts']['status']);
+        self::assertSame('founded_by_split', $array['registerNote']['event']);
+        self::assertSame('Founded on 2 Sep 2026 by a split.', $array['registerNote']['text']['en']);
+    }
+
+    public function testFoundResultCarriesAnInsolvencyWarning(): void
+    {
+        $http = new SequenceHttpClient([
+            new Response(200, ['Content-Type' => 'application/json'], json_encode([
+                'jobId' => 'job-bodacc',
+                'status' => 'found',
+                'vatNumber' => 'FR40123456789',
+                'country' => 'FR',
+                'registerFacts' => [
+                    'source' => 'bodacc',
+                    'siren' => '123456789',
+                    'status' => 'insolvency',
+                    'date' => '2026-10-01',
+                    'partial' => false,
+                    'proceeding' => ['type' => 'redressement', 'since' => '2026-10-01'],
+                    'publications' => [[
+                        'id' => 'A202602042782',
+                        'date' => '2026-10-03',
+                        'url' => 'https://www.bodacc.fr/annonce/detail/A202602042782',
+                        'kind' => 'proceeding_opened',
+                    ]],
+                ],
+                'registerNote' => [
+                    'event' => 'insolvency_redressement',
+                    'meaning' => 'vat_unaffected_by_proceedings',
+                    'action' => 'check_open_items',
+                    'warning' => 'insolvency_redressement',
+                    'severity' => 'warning',
+                    'params' => ['warningDate' => '2026-10-01', 'successorVat' => null],
+                    'source' => ['register' => 'bodacc', 'id' => 'A202602042782', 'date' => '2026-10-03', 'url' => 'https://www.bodacc.fr/annonce/detail/A202602042782'],
+                    'text' => ['en' => 'Receivership since 1 Oct 2026.'],
+                ],
+            ], JSON_UNESCAPED_SLASHES)),
+        ]);
+
+        $result = $this->createEndpoint($http)->lookup('Exemple SAS', 'FR')->result();
+
+        self::assertNotNull($result);
+        self::assertSame(SmartEnrichmentStatus::FOUND, $result->status, 'register facts never change the status');
+        self::assertSame(['type' => 'redressement', 'since' => '2026-10-01'], $result->registerFacts?->proceeding);
+        self::assertSame('123456789', $result->registerFacts?->siren);
+        self::assertFalse($result->registerFacts?->partial);
+        self::assertSame('proceeding_opened', $result->registerFacts?->publications[0]->kind);
+        self::assertTrue($result->registerNote?->hasWarning());
+        self::assertSame('insolvency_redressement', $result->registerNote?->warning);
+        // German text missing → English fallback.
+        self::assertSame('Receivership since 1 Oct 2026.', $result->registerNote?->text(Language::GERMAN));
+    }
+
+    public function testRegisterFactsAndNoteAreNullWhenAbsentOrMalformed(): void
+    {
+        $http = new SequenceHttpClient([
+            new Response(200, ['Content-Type' => 'application/json'], json_encode([
+                'jobId' => 'job-plain',
+                'status' => 'found',
+                'vatNumber' => 'ATU12345678',
+                'registerFacts' => ['status' => 'extinct'], // no source
+                'registerNote' => ['event' => '', 'severity' => 'loud'],
+            ])),
+        ]);
+
+        $result = $this->createEndpoint($http)->lookup('Example GmbH', 'AT')->result();
+
+        self::assertNotNull($result);
+        self::assertNull($result->registerFacts);
+        self::assertNull($result->registerNote);
+        self::assertNull($result->toArray()['registerNote']);
     }
 
     private function createEndpoint(

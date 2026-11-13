@@ -2,6 +2,25 @@
 
 Release notes for earlier versions are on the GitHub releases page.
 
+## 1.18.0
+
+Register facts (Spain: BORME, France: BODACC). **Requires API version 1.135.0** — do not
+release before that API version is live.
+
+- `vat()->registerFacts($uuid, fetch: false, refresh: false)`: `GET /v1/vat/history/{uuid}/register-facts`
+  as `VatRegisterFacts` — what the official commercial register says about a checked company
+  (struck off, merged, sold, insolvency proceedings, newly registered, renamed, moved), with
+  `note` and the `announcements` timeline. Without `fetch` only a cached result is returned
+  (`not_checked` when there is none); `refresh: true` retries after a register `error` and
+  implies `fetch`. Status as the new `RegisterFactsStatus` enum (`found`, `empty`, `error`,
+  `not_checked`, `unavailable`; unknown values map to `UNKNOWN`).
+- `SmartEnrichmentResource::$registerFacts` (`RegisterFacts`) and `$registerNote`
+  (`RegisterNote`: `event`, `meaning`, `action`, `warning`, `severity`, `params`, `source`,
+  `textEn` / `textDe`, `text($locale)`, `hasWarning()`), also in `toArray()`.
+- `smartEnrichment()->export(..., locale: 'en'|'de')`: language of the new `registerNote` CSV
+  column (next to `registerSourceUrl`); an unknown locale is refused before the request.
+- `Version::SDK` is 1.18.0.
+
 ## 1.17.0
 
 Germany: XRechnung needs the seller contact.

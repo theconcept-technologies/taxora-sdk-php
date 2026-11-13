@@ -28,6 +28,7 @@ use Taxora\Sdk\ValueObjects\VatValidationAddressInput;
 use Taxora\Sdk\ValueObjects\VatResource;
 use Taxora\Sdk\ValueObjects\VatCertificateExport;
 use Taxora\Sdk\ValueObjects\VatCollection;
+use Taxora\Sdk\ValueObjects\VatRegisterFacts;
 use Throwable;
 
 final class VatEndpoint
@@ -139,6 +140,38 @@ final class VatEndpoint
         $r = $this->withRetries('VAT history request', fn () => $this->jsonPost($uri, $body));
 
         return VatCollection::fromResponse($r);
+    }
+
+    /**
+     * What the official commercial register says about the company of a finished VAT check —
+     * France via BODACC (by the SIREN in the VAT ID), Spain via BORME: struck off, merged, sold,
+     * insolvency proceedings, newly registered, renamed, moved. On demand only; never part of the
+     * validation.
+     *
+     * By default only a cached result is returned (status `not_checked` when there is none) and
+     * the register is not contacted. `fetch: true` asks the register when nothing is cached;
+     * `refresh: true` retries right away after a register error (and implies fetch).
+     *
+     * @param string $uuid the VAT check (history entry) uuid, e.g. VatResource::$uuid
+     */
+    public function registerFacts(string $uuid, bool $fetch = false, bool $refresh = false): VatRegisterFacts
+    {
+        if (trim($uuid) === '') {
+            throw new InvalidArgumentException('uuid must not be empty.');
+        }
+
+        $query = [];
+        if ($fetch || $refresh) {
+            $query[] = 'fetch=1';
+        }
+        if ($refresh) {
+            $query[] = 'refresh=1';
+        }
+        $uri = $this->uri('/vat/history/' . rawurlencode(trim($uuid)) . '/register-facts'
+            . ($query === [] ? '' : '?' . implode('&', $query)));
+        $payload = $this->withRetries('VAT register facts', fn () => $this->jsonGet($uri));
+
+        return VatRegisterFacts::fromArray($this->extractData($payload));
     }
 
     /** Search → VatCollection */

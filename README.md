@@ -85,6 +85,16 @@ $company = $client->company()->get();
 echo $company['api_rate_limit'] ?? 'n/a';
 echo $company['vat_rate_limit'] ?? 'n/a';
 
+// Register facts for a checked company (France: BODACC by SIREN, Spain: BORME), on demand —
+// never part of the validation. Without fetch only a cached result comes back (`not_checked`
+// when there is none); fetch: true asks the register, refresh: true retries after an `error`.
+$facts = $client->vat()->registerFacts($vat->uuid, fetch: true);
+echo $facts->status->value;              // found | empty | error | not_checked | unavailable
+echo $facts->note?->text('en');          // e.g. struck off after a merger, use the successor's VAT ID
+foreach ($facts->announcements as $a) {  // the register timeline
+    echo $a->date . ' ' . $a->kind . ' ' . $a->url . PHP_EOL;
+}
+
 // 4️⃣ Export certificates (returns a VatCertificateExport object)
 $export = $client->vat()->certificatesBulkExport('2024-01-01', '2024-12-31');
 $pdfZip = $client->vat()->downloadBulkExport($export->exportId);
@@ -175,6 +185,24 @@ foreach ($job->result()?->rejectedCandidates ?? [] as $candidate) {
     echo $candidate->vatNumber . ': ' . $candidate->reason->value . PHP_EOL; // e.g. vat_invalid
 }
 
+// Spain and France: what the official commercial register (BORME / BODACC) says about the
+// company — newly founded, extinct after a merger, struck off, sold, insolvency proceedings …
+// It explains why a VAT ID may not (yet / any more) be valid and never changes the status.
+// `registerNote` puts it in three parts (codes + finished text in English and German) with the
+// official publication; `warning` flags French insolvency proceedings, also on `found` results.
+$note = $result?->registerNote;
+if ($note !== null) {
+    echo $note->event . ' / ' . $note->meaning . ' / ' . $note->action . PHP_EOL; // founded_by_split / vat_not_active_yet / ask_roi_and_recheck
+    echo $note->severity . PHP_EOL;                    // error | warning | info | neutral
+    echo $note->text(\Taxora\Sdk\Enums\Language::GERMAN) . PHP_EOL; // or $note->textEn / $note->textDe
+    echo $note->source?->url . PHP_EOL;                // the BORME / BODACC publication
+    if ($note->hasWarning()) {
+        echo 'Insolvency proceedings: check open items' . PHP_EOL; // insolvency_liquidation | _redressement | _sauvegarde
+    }
+}
+echo $result?->registerFacts?->status ?? '—';         // structured facts, e.g. newly_founded, struck_off
+echo implode(', ', $result?->registerFacts?->successors ?? []);
+
 // Bulk lookup (always async → webhook + polling). The batch-level mode applies to every
 // row; a row carrying its own 'mode' overrides it, so you can pay for `complex` on just
 // the rows that need it.
@@ -234,7 +262,10 @@ $csv = $client->smartEnrichment()->export(
     minConfidence: 80.0,               // 0–100
     status: ['found', 'not_found'],    // found | no_vat_exists | not_found
     onlyFound: true,                   // only rows that resolved a VAT number
+    locale: 'de',                      // language of the registerNote column: 'en' (default) | 'de'
 );
+// Spanish and French rows carry `registerNote` (the register explanation as text) and
+// `registerSourceUrl` (the BORME / BODACC publication) as the last two columns.
 file_put_contents('smart-enrichment.csv', $csv);
 
 // Aggregated statistics (defaults to the last 12 months, monthly buckets)
@@ -1130,6 +1161,8 @@ Each endpoint handles:
 | `ComplianceNotificationSettings` | Opt-in compliance emails (`recipients`, `language`, `notOnPeppol`, `digest`, `digestSentAt`) |
 | `UsageSummary` / `UsageSummaryPage` | Billed usage per feature and period, with `UsageEvent`s for a single period            |
 | `SmartEnrichmentJob` | Smart Enrichment (reverse VAT lookup) job with its results                                            |
+| `RegisterFacts` / `RegisterNote` | Commercial register facts (BORME / BODACC) on a Smart Enrichment result and their explanation (`event`, `meaning`, `action`, `warning`, `severity`, `params`, `source`, `textEn` / `textDe`) |
+| `VatRegisterFacts` | Answer of `vat()->registerFacts()` (`status` as `RegisterFactsStatus`, `note`, `announcements` as `RegisterPublication`s) |
 | `LocalTaxNumberRow` | One company of the local tax numbers report (`taxNumber`, `taxNumberName`, `taxNumberSource`, `vatStatus`) |
 | `LocalTaxNumberSummary` | `companies` / `withTaxNumber` counts of the local tax numbers report                              |
 

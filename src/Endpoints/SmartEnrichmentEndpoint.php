@@ -11,6 +11,7 @@ use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamFactoryInterface;
 use Taxora\Sdk\Enums\ApiVersion;
+use Taxora\Sdk\Enums\Language;
 use Taxora\Sdk\Enums\SmartEnrichmentMode;
 use Taxora\Sdk\Enums\SmartEnrichmentStatus;
 use Taxora\Sdk\Exceptions\AuthenticationException;
@@ -268,6 +269,10 @@ final class SmartEnrichmentEndpoint
      * on the job's creation date), $minConfidence (0–100), $status (item statuses:
      * found / no_vat_exists / not_found) and $onlyFound (rows with a VAT number only).
      *
+     * The trailing columns `registerNote` and `registerSourceUrl` explain, for Spanish and French
+     * companies, what the official commercial register (BORME / BODACC) says happened and link the
+     * publication; $locale ('en' default, or 'de') sets the language of `registerNote`.
+     *
      * @param list<SmartEnrichmentStatus|string>|null $status
      * @return string raw CSV bytes
      */
@@ -276,8 +281,20 @@ final class SmartEnrichmentEndpoint
         ?string $dateTo = null,
         ?float $minConfidence = null,
         ?array $status = null,
-        ?bool $onlyFound = null
+        ?bool $onlyFound = null,
+        Language|string|null $locale = null
     ): string {
+        if ($locale instanceof Language) {
+            $locale = $locale->value;
+        }
+        if ($locale !== null && Language::tryFrom($locale) === null) {
+            throw new InvalidArgumentException(sprintf(
+                'locale must be one of "%s", got "%s".',
+                implode('", "', array_map(static fn (Language $l): string => $l->value, Language::cases())),
+                $locale
+            ));
+        }
+
         $pairs = $this->queryPairs([
             'date_from' => $dateFrom,
             'date_to' => $dateTo,
@@ -291,6 +308,10 @@ final class SmartEnrichmentEndpoint
 
         if ($onlyFound !== null) {
             $pairs[] = 'only_found=' . ($onlyFound ? '1' : '0');
+        }
+
+        if ($locale !== null) {
+            $pairs[] = 'locale=' . rawurlencode($locale);
         }
 
         $uri = $this->uri('/smart-enrichment/export' . ($pairs === [] ? '' : '?' . implode('&', $pairs)));

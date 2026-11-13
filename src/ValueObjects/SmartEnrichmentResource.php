@@ -105,6 +105,18 @@ final readonly class SmartEnrichmentResource
         public ?int $recheckCount = null,
         /** When it was last checked again (ISO 8601). */
         public ?string $lastRecheckedAt = null,
+        /**
+         * Spain and France: what the official commercial register (BORME / BODACC) says about the
+         * company — newly founded, extinct after a merger, struck off, insolvency … Explains why a
+         * VAT ID may not (yet / any more) be valid; never changes the status. Null when there is
+         * nothing to tell.
+         */
+        public ?RegisterFacts $registerFacts = null,
+        /**
+         * The explanation of $registerFacts for your customer: what happened, what it means for the
+         * VAT ID, what to do, the official source and the finished text in English and German.
+         */
+        public ?RegisterNote $registerNote = null,
     ) {
     }
 
@@ -148,6 +160,8 @@ final readonly class SmartEnrichmentResource
                 : null,
             recheckCount: is_numeric($data['recheckCount'] ?? null) ? (int) $data['recheckCount'] : null,
             lastRecheckedAt: self::nonEmptyString($data['lastRecheckedAt'] ?? null),
+            registerFacts: is_array($data['registerFacts'] ?? null) ? RegisterFacts::fromArray($data['registerFacts']) : null,
+            registerNote: is_array($data['registerNote'] ?? null) ? RegisterNote::fromArray($data['registerNote']) : null,
         );
     }
 
@@ -262,6 +276,8 @@ final readonly class SmartEnrichmentResource
             'taxNumberSource' => $this->taxNumberSource,
             'recheckCount' => $this->recheckCount,
             'lastRecheckedAt' => $this->lastRecheckedAt,
+            'registerFacts' => $this->registerFacts?->toArray(),
+            'registerNote' => $this->registerNote?->toArray(),
         ];
     }
 }

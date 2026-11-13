@@ -10,6 +10,7 @@ use PHPUnit\Framework\TestCase;
 use Taxora\Sdk\Endpoints\VatEndpoint;
 use Taxora\Sdk\Enums\ApiVersion;
 use Taxora\Sdk\Enums\Language;
+use Taxora\Sdk\Enums\RegisterFactsStatus;
 use Taxora\Sdk\Exceptions\HttpException;
 use Taxora\Sdk\Exceptions\ValidationException;
 use Taxora\Sdk\Http\ApiKeyMiddleware;
@@ -21,6 +22,7 @@ use Taxora\Sdk\Tests\Fixtures\SequenceHttpClient;
 use Taxora\Sdk\ValueObjects\LocalTaxNumberRow;
 use Taxora\Sdk\ValueObjects\VatCertificateExport;
 use Taxora\Sdk\ValueObjects\VatResource;
+use Taxora\Sdk\ValueObjects\VatRegisterFacts;
 use Taxora\Sdk\ValueObjects\VatValidationAddressInput;
 
 final class VatEndpointTest extends TestCase
@@ -730,6 +732,157 @@ final class VatEndpointTest extends TestCase
 
         $this->expectException(ValidationException::class);
         $this->createEndpoint($http)->localTaxNumbersCsv('2026-10-23', '2026-10-01');
+    }
+
+    public function testRegisterFactsReadsTheCacheOnlyByDefault(): void
+    {
+        $http = new SequenceHttpClient([
+            new Response(200, ['Content-Type' => 'application/json'], json_encode([
+                'success' => true,
+                'data' => [
+                    'country' => 'FR',
+                    'register' => 'bodacc',
+                    'available' => true,
+                    'siren' => '123456789',
+                    'status' => 'not_checked',
+                    'checkedAt' => null,
+                    'retryAfter' => null,
+                    'canRetry' => true,
+                    'note' => null,
+                    'announcements' => [],
+                ],
+            ])),
+        ]);
+
+        $facts = $this->createEndpoint($http)->registerFacts('5f0c6a3e-1111-4c4c-9d9d-000000000001');
+
+        self::assertInstanceOf(VatRegisterFacts::class, $facts);
+        self::assertSame(RegisterFactsStatus::NOT_CHECKED, $facts->status);
+        self::assertFalse($facts->found());
+        self::assertTrue($facts->available);
+        self::assertTrue($facts->canRetry);
+        self::assertSame('bodacc', $facts->register);
+        self::assertSame('123456789', $facts->siren);
+        self::assertNull($facts->note);
+
+        $request = $http->requests[0];
+        self::assertSame('GET', $request->getMethod());
+        self::assertSame('/v1/vat/history/5f0c6a3e-1111-4c4c-9d9d-000000000001/register-facts', $request->getUri()->getPath());
+        self::assertSame('', $request->getUri()->getQuery());
+    }
+
+    public function testRegisterFactsFetchReturnsTheNoteAndTimeline(): void
+    {
+        $http = new SequenceHttpClient([
+            new Response(200, ['Content-Type' => 'application/json'], json_encode([
+                'success' => true,
+                'data' => [
+                    'country' => 'FR',
+                    'register' => 'bodacc',
+                    'available' => true,
+                    'siren' => '123456789',
+                    'status' => 'found',
+                    'checkedAt' => '2026-11-12T10:00:00+00:00',
+                    'retryAfter' => '2026-11-19T10:00:00+00:00',
+                    'canRetry' => false,
+                    'note' => [
+                        'event' => 'struck_off_merger',
+                        'meaning' => 'vat_ceased_vies_lag',
+                        'action' => 'use_successor_vat',
+                        'warning' => null,
+                        'severity' => 'error',
+                        'params' => [
+                            'date' => '2026-06-30',
+                            'related' => ['ABSORBANTE SA'],
+                            'successorVat' => 'FR83987654321',
+                        ],
+                        'source' => ['register' => 'bodacc', 'id' => 'A202601234567', 'date' => '2026-07-04', 'url' => 'https://www.bodacc.fr/annonce/detail/A202601234567'],
+                        'text' => ['en' => 'Struck off after a merger.', 'de' => 'Nach einer Fusion gelöscht.'],
+                    ],
+                    'announcements' => [
+                        ['id' => 'A202601234567', 'date' => '2026-07-04', 'kind' => 'struck_off', 'severity' => 'error', 'url' => 'https://www.bodacc.fr/annonce/detail/A202601234567'],
+                        'not-an-announcement',
+                    ],
+                ],
+            ], JSON_UNESCAPED_SLASHES)),
+        ]);
+
+        $facts = $this->createEndpoint($http)->registerFacts('uuid-1', fetch: true);
+
+        self::assertSame('fetch=1', $http->requests[0]->getUri()->getQuery());
+        self::assertTrue($facts->found());
+        self::assertSame('2026-11-19T10:00:00+00:00', $facts->retryAfter);
+        self::assertFalse($facts->canRetry);
+        self::assertSame('struck_off_merger', $facts->note?->event);
+        self::assertSame('error', $facts->note?->severity);
+        self::assertSame('FR83987654321', $facts->note?->params['successorVat']);
+        self::assertSame('Nach einer Fusion gelöscht.', $facts->note?->text(Language::GERMAN));
+        self::assertCount(1, $facts->announcements);
+        self::assertSame('struck_off', $facts->announcements[0]->kind);
+        self::assertSame('error', $facts->announcements[0]->severity);
+        self::assertSame('found', $facts->toArray()['status']);
+        self::assertSame('struck_off_merger', $facts->toArray()['note']['event']);
+    }
+
+    public function testRegisterFactsRefreshAlsoFetches(): void
+    {
+        $http = new SequenceHttpClient([
+            new Response(200, ['Content-Type' => 'application/json'], json_encode([
+                'success' => true,
+                'data' => ['country' => 'ES', 'register' => 'borme', 'available' => true, 'status' => 'error', 'canRetry' => true],
+            ])),
+        ]);
+
+        $facts = $this->createEndpoint($http)->registerFacts('uuid-2', refresh: true);
+
+        self::assertSame('fetch=1&refresh=1', $http->requests[0]->getUri()->getQuery());
+        self::assertSame(RegisterFactsStatus::ERROR, $facts->status);
+        self::assertTrue($facts->canRetry);
+    }
+
+    public function testRegisterFactsMapsAnUnavailableCountryAndUnknownStatus(): void
+    {
+        $http = new SequenceHttpClient([
+            new Response(200, ['Content-Type' => 'application/json'], json_encode([
+                'success' => true,
+                'data' => ['country' => 'DE', 'register' => null, 'available' => false, 'status' => 'unavailable', 'note' => null, 'announcements' => []],
+            ])),
+            new Response(200, ['Content-Type' => 'application/json'], json_encode([
+                'success' => true,
+                'data' => ['status' => 'something_new'],
+            ])),
+        ]);
+        $endpoint = $this->createEndpoint($http);
+
+        $unavailable = $endpoint->registerFacts('uuid-3');
+        self::assertSame(RegisterFactsStatus::UNAVAILABLE, $unavailable->status);
+        self::assertFalse($unavailable->available);
+        self::assertNull($unavailable->register);
+
+        self::assertSame(RegisterFactsStatus::UNKNOWN, $endpoint->registerFacts('uuid-3')->status);
+    }
+
+    public function testRegisterFactsThrowsHttpExceptionWhenTheCheckIsUnknown(): void
+    {
+        $http = new SequenceHttpClient([
+            new Response(404, ['Content-Type' => 'application/json'], json_encode(['success' => false, 'message' => 'VAT history entry not found.'])),
+        ]);
+
+        try {
+            $this->createEndpoint($http)->registerFacts('missing');
+            $this->fail('Expected HttpException to be thrown.');
+        } catch (HttpException $exception) {
+            self::assertSame(404, $exception->getStatusCode());
+            self::assertCount(1, $http->requests, 'a 404 is not retried');
+        }
+    }
+
+    public function testRegisterFactsRejectsAnEmptyUuid(): void
+    {
+        $http = new SequenceHttpClient([]);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->createEndpoint($http)->registerFacts('  ');
     }
 
     private function createEndpoint(SequenceHttpClient $http, ?RetryPolicy $retryPolicy = null): VatEndpoint
