@@ -470,4 +470,23 @@ final class VatTest extends TestCase
 
         self::assertNull($vo->company_address);
     }
+
+    public function testPendingViesConfirmationIsMappedAndDefaultsToFalse(): void
+    {
+        $pending = VatResource::fromArray([
+            'vat_uid' => 'FR40303265045',
+            'state' => VatState::VALID->value,
+            'provider_valid' => true,
+            'pending_vies_confirmation' => true,
+        ]);
+        $missing = VatResource::fromArray([
+            'vat_uid' => 'ATU12345678',
+            'state' => VatState::VALID->value,
+        ]);
+
+        self::assertTrue($pending->pending_vies_confirmation);
+        self::assertTrue($pending->toArray()['pending_vies_confirmation']);
+        self::assertFalse($missing->pending_vies_confirmation);
+        self::assertFalse($missing->toArray()['pending_vies_confirmation']);
+    }
 }

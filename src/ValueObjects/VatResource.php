@@ -44,6 +44,12 @@ final readonly class VatResource
         public ?string $error_message = null,
         public ?string $next_api_recheck_at = null,
         public ?ProviderDocument $provider_document = null,
+        /**
+         * France: true when the result rests only on the DGFiP list of active VAT numbers
+         * (FinanzOnline and VIES were unavailable). provider_valid then carries the DGFiP
+         * verdict; VIES is asked again automatically and confirms it later.
+         */
+        public bool $pending_vies_confirmation = false,
     ) {
     }
 
@@ -80,6 +86,7 @@ final readonly class VatResource
             error_message: isset($data['error_message']) && is_string($data['error_message']) ? $data['error_message'] : null,
             next_api_recheck_at: isset($data['next_api_recheck_at']) && is_string($data['next_api_recheck_at']) ? $data['next_api_recheck_at'] : null,
             provider_document: ProviderDocument::fromArray($data['provider_document'] ?? null),
+            pending_vies_confirmation: ($data['pending_vies_confirmation'] ?? false) === true,
         );
     }
 
@@ -134,6 +141,7 @@ final readonly class VatResource
             'error_message'           => $this->error_message,
             'next_api_recheck_at'     => $this->next_api_recheck_at,
             'provider_document'       => $this->provider_document?->toArray(),
+            'pending_vies_confirmation' => $this->pending_vies_confirmation,
         ];
     }
 

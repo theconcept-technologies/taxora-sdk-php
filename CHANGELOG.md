@@ -2,6 +2,18 @@
 
 Release notes for earlier versions are on the GitHub releases page.
 
+## 1.19.0
+
+France results that rest only on the DGFiP list. **Requires API version 1.230.0** — do not
+release before that API version is live.
+
+- `VatResource::$pending_vies_confirmation` (`bool`, default `false`, also in `toArray()`):
+  `true` when FinanzOnline and VIES were unavailable and a French VAT number was checked against
+  the DGFiP list of active intra-EU VAT numbers. `provider_valid` then carries the DGFiP verdict
+  (listed = `true`). VIES is asked again automatically; once it answers, the next result has
+  `pending_vies_confirmation = false`.
+- `Version::SDK` is 1.19.0.
+
 ## 1.18.0
 
 Register facts (Spain: BORME, France: BODACC). **Requires API version 1.135.0** — do not

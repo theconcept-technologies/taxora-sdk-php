@@ -9,5 +9,5 @@ namespace Taxora\Sdk;
  */
 final class Version
 {
-    public const SDK = '1.18.0';
+    public const SDK = '1.19.0';
 }
