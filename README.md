@@ -359,6 +359,27 @@ $enrollments = $client->eReporting()->listEnrollments(page: 1, perPage: 25);
 $enrollment  = $client->eReporting()->getEnrollment($enrollment->id);
 ```
 
+**Which enrollment id do I send?** Enrollment ids differ between the sandbox and live, so don't
+hard-code them. Look the enrollment up by country in each environment (once at start-up, then
+cache it):
+
+```php
+use Taxora\Sdk\Enums\ComplianceService;
+
+$enrollment = $client->eReporting()->getEnrollmentForCountry('NO');            // or null
+$france     = $client->eReporting()->getEnrollmentForCountry('FR', ComplianceService::E_REPORTING);
+
+if ($enrollment === null) {
+    // not set up in this environment yet
+}
+
+// Or filter the list:
+$page = $client->eReporting()->listEnrollments(country: 'NO', service: ComplianceService::E_INVOICING);
+```
+
+When a country has both e-invoicing and e-reporting, pass the service; without it the API answers
+409 (`HttpException`, code `service_required`).
+
 #### 2. Record & submit transactions
 
 ```php

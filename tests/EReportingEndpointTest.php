@@ -457,6 +457,86 @@ final class EReportingEndpointTest extends TestCase
         self::assertSame('page=1&per_page=25', $http->requests[0]->getUri()->getQuery());
     }
 
+    public function testListEnrollmentsFiltersByCountryAndService(): void
+    {
+        $http = new SequenceHttpClient([
+            new Response(200, ['Content-Type' => 'application/json'], json_encode([
+                'success' => true,
+                'data' => ['data' => [self::enrollmentPayload()], 'meta' => ['current_page' => 1, 'per_page' => 25, 'total' => 1, 'last_page' => 1]],
+            ])),
+        ]);
+
+        $this->createEndpoint($http)->listEnrollments(country: 'no', service: ComplianceService::E_INVOICING);
+
+        self::assertSame('page=1&per_page=25&country=NO&service=e_invoicing', $http->requests[0]->getUri()->getQuery());
+    }
+
+    public function testGetEnrollmentForCountryReturnsTheEnrollment(): void
+    {
+        $http = new SequenceHttpClient([
+            new Response(200, ['Content-Type' => 'application/json'], json_encode([
+                'success' => true,
+                'data' => self::enrollmentPayload(['id' => 4711]),
+            ])),
+        ]);
+
+        $enrollment = $this->createEndpoint($http)->getEnrollmentForCountry('no', ComplianceService::E_INVOICING);
+
+        self::assertNotNull($enrollment);
+        self::assertSame(4711, $enrollment->id);
+        self::assertSame('GET', $http->requests[0]->getMethod());
+        self::assertSame('/v1/compliance/enrollments/country/NO', $http->requests[0]->getUri()->getPath());
+        self::assertSame('service=e_invoicing', $http->requests[0]->getUri()->getQuery());
+    }
+
+    public function testGetEnrollmentForCountryReturnsNullWhenNoneInThisEnvironment(): void
+    {
+        $http = new SequenceHttpClient([
+            new Response(404, ['Content-Type' => 'application/json'], json_encode([
+                'error' => 'No enrollment for NO in this environment',
+                'code' => 'no_enrollment_for_country',
+                'country' => 'NO',
+            ])),
+        ]);
+
+        self::assertNull($this->createEndpoint($http)->getEnrollmentForCountry('NO'));
+        self::assertSame('', $http->requests[0]->getUri()->getQuery());
+    }
+
+    public function testGetEnrollmentForCountryThrowsWhenTheServiceIsAmbiguous(): void
+    {
+        $http = new SequenceHttpClient([
+            new Response(409, ['Content-Type' => 'application/json'], json_encode([
+                'error' => 'FR has more than one service; pass service=e_reporting or service=e_invoicing',
+                'code' => 'service_required',
+                'services' => ['e_reporting', 'e_invoicing'],
+            ])),
+        ]);
+
+        try {
+            $this->createEndpoint($http)->getEnrollmentForCountry('FR');
+            self::fail('expected an HttpException');
+        } catch (HttpException $e) {
+            self::assertSame(409, $e->getStatusCode());
+            self::assertStringContainsString('service_required', (string) $e->getResponseBody());
+        }
+    }
+
+    public function testGetEnrollmentForCountryValidatesInputLocally(): void
+    {
+        $endpoint = $this->createEndpoint(new SequenceHttpClient([]));
+
+        try {
+            $endpoint->getEnrollmentForCountry('Norway');
+            self::fail('expected InvalidArgumentException');
+        } catch (InvalidArgumentException $e) {
+            self::assertStringContainsString('ISO 3166-1 alpha-2', $e->getMessage());
+        }
+
+        $this->expectException(InvalidArgumentException::class);
+        $endpoint->getEnrollmentForCountry('NO', ComplianceService::UNKNOWN);
+    }
+
     public function testSireneLookupSendsEncodedQueryAndParsesResult(): void
     {
         $http = new SequenceHttpClient([

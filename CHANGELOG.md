@@ -12,9 +12,19 @@ release before that API version is live.
   the DGFiP list of active intra-EU VAT numbers. `provider_valid` then carries the DGFiP verdict
   (listed = `true`). VIES is asked again automatically; once it answers, the next result has
   `pending_vies_confirmation = false`.
+- `eReporting()->getEnrollmentForCountry($country, $service = null)`:
+  `GET /v1/compliance/enrollments/country/{country}` returns the enrollment to send transactions
+  with for one country (a ready one first, then the newest), or `null` when the company has none
+  in this environment. Enrollment ids differ between sandbox and live, so look the id up in each
+  environment instead of hard-coding it. A country with both e-invoicing and e-reporting needs
+  `$service`; without it the API answers 409 (`HttpException`, code `service_required`).
+  **Requires API version 1.231.0.**
+- `eReporting()->listEnrollments()` takes `country` and `service` filters (API 1.231.0).
 - `Version::SDK` is 1.19.0.
 
 ## 1.18.0
+
+Not published on its own; these changes ship with 1.19.0.
 
 Register facts (Spain: BORME, France: BODACC). **Requires API version 1.135.0** — do not
 release before that API version is live.

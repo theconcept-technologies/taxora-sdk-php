@@ -477,16 +477,76 @@ final class EReportingEndpoint
 
     /**
      * Paginated list of the company's enrollments (newest first). The server
-     * caps $perPage at 100.
+     * caps $perPage at 100. Optionally only one country (ISO 3166-1 alpha-2,
+     * e.g. "NO") and/or one service. Country/service filters need API 1.231.0.
      */
-    public function listEnrollments(int $page = 1, int $perPage = 25): ComplianceEnrollmentPage
-    {
-        $uri = $this->uri('/compliance/enrollments' . $this->buildQuery([
+    public function listEnrollments(
+        int $page = 1,
+        int $perPage = 25,
+        ?string $country = null,
+        ?ComplianceService $service = null,
+    ): ComplianceEnrollmentPage {
+        $query = [
             'page' => (string) $page,
             'per_page' => (string) $perPage,
-        ]));
+        ];
+        if ($country !== null) {
+            $query['country'] = $this->normalizeCountry($country);
+        }
+        if ($service !== null) {
+            $query['service'] = $this->serviceValue($service);
+        }
+
+        $uri = $this->uri('/compliance/enrollments' . $this->buildQuery($query));
 
         return ComplianceEnrollmentPage::fromArray($this->extractData($this->jsonGet($uri)));
+    }
+
+    /**
+     * The enrollment to send transactions with for one country — pass its id as
+     * the enrollment id of createTransaction(). Enrollment ids differ between
+     * sandbox and live, so look it up in each environment instead of hard-coding
+     * it. Prefers a ready enrollment, then the newest.
+     *
+     * Returns null when the company has no enrollment for that country in this
+     * environment. When the country has both e-invoicing and e-reporting, pass
+     * $service; without it the API answers 409 (an {@see HttpException}).
+     * Needs API 1.231.0.
+     */
+    public function getEnrollmentForCountry(string $country, ?ComplianceService $service = null): ?ComplianceEnrollment
+    {
+        $query = $service !== null ? ['service' => $this->serviceValue($service)] : [];
+        $uri = $this->uri('/compliance/enrollments/country/' . $this->normalizeCountry($country) . $this->buildQuery($query));
+
+        try {
+            $payload = $this->jsonGet($uri);
+        } catch (HttpException $e) {
+            if ($e->getStatusCode() === 404) {
+                return null;
+            }
+            throw $e;
+        }
+
+        return ComplianceEnrollment::fromArray($this->extractData($payload));
+    }
+
+    private function normalizeCountry(string $country): string
+    {
+        $code = strtoupper(trim($country));
+        if (preg_match('/^[A-Z]{2}$/', $code) !== 1) {
+            throw new InvalidArgumentException('country must be an ISO 3166-1 alpha-2 code, e.g. "NO".');
+        }
+
+        return $code;
+    }
+
+    private function serviceValue(ComplianceService $service): string
+    {
+        if ($service === ComplianceService::UNKNOWN) {
+            throw new InvalidArgumentException('service must be ComplianceService::E_INVOICING or ComplianceService::E_REPORTING.');
+        }
+
+        return $service->value;
     }
 
     /** Fetch a single enrollment by its id. */
