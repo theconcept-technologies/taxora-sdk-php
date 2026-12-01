@@ -1278,10 +1278,12 @@ CI runs on **PHP 8.3**, **8.4**, and (soon) **8.5**, verifying:
 
 ## 🗟️ Environments
 
-| Environment | Base URL                       |
-| ----------- | ------------------------------ |
-| Sandbox     | `https://sandbox.taxora.io/v1` |
-| Production  | `https://api.taxora.io/v1`     |
+| Environment | Base URL                       | Portal                          |
+| ----------- | ------------------------------ | ------------------------------- |
+| Sandbox     | `https://sandbox.taxora.io/v1` | `https://app-sandbox.taxora.io` |
+| Production  | `https://api.taxora.io/v1`     | `https://app.taxora.io`         |
+
+With a sandbox login, sign in to the sandbox portal at `https://app-sandbox.taxora.io`: there you are always in the sandbox, with its own test data and sandbox API keys.
 
 Need sandbox sample data? Known VAT UIDs with deterministic responses live in `tests/Fixtures/SandboxVatFixtures.php`.
 
