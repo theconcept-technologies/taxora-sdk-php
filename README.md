@@ -714,7 +714,11 @@ Norway requires the VAT to be stated in NOK as well when the invoice is in anoth
 currency. You do not have to do anything: for an invoice whose `currency` is not NOK,
 Taxora adds `TaxCurrencyCode = NOK` and the VAT in NOK, converted at the **ECB reference
 rate of the invoice date** (or the last rate published before it, e.g. at weekends). If no
-rate is available, the invoice is not sent; it stays `pending` with a `submissionError`.
+rate is available at all, the invoice is not sent: `createTransaction()` throws a
+`ValidationException` (HTTP 422), but the transaction is stored as `pending` with that
+`submissionError`. It is not retried automatically — send it again with
+`submitTransaction($id)` later, or add your own NOK amount with
+`updateTransaction(id: $id, taxAmountInTaxCurrency: …)` and then call `submitTransaction($id)`.
 
 If your bookkeeping or MVA return uses another rate (e.g. Norges Bank), send your own NOK
 amount so that the e-invoice and your books match:
