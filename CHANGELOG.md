@@ -2,13 +2,20 @@
 
 Release notes for earlier versions are on the GitHub releases page.
 
-## [Unreleased]
+## 1.20.0
+
+Norway: state the VAT in NOK at your own exchange rate. Needs no new API version (the API has
+accepted the field since 1.84.0).
 
 - `createTransaction()` / `updateTransaction()` take `taxAmountInTaxCurrency` (Norway): the VAT in
   NOK at your own exchange rate for an invoice in another currency, sent as
   `tax_amount_in_tax_currency` (two decimals). Without it Taxora keeps converting the VAT at the
   ECB reference rate of the invoice date. Ignored for invoices in NOK. The API has accepted the
   field since 1.84.0, so this release needs no new API version.
+- If no ECB rate is available within 10 days before the invoice date, `createTransaction()` throws a
+  `ValidationException` (422) but the transaction is stored as `pending`; it is not retried
+  automatically — add your NOK amount with `updateTransaction()` and call `submitTransaction()`.
+- `Version::SDK` is 1.20.0.
 
 ## 1.19.0
 
