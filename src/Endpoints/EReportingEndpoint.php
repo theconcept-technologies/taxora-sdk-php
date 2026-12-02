@@ -737,6 +737,11 @@ final class EReportingEndpoint
      * @param ComplianceInvoiceDelivery|string|null $delivery Germany only: "email" (server default) sends the e-invoice to
      *                                                        $counterpartyEmail; "download" sends no mail to the buyer —
      *                                                        fetch the file with {@see getTransactionDocument()}
+     * @param float|int|string|null $taxAmountInTaxCurrency Norway only: the VAT in NOK at your own exchange rate, for an
+     *                                                       invoice in another currency (e.g. EUR). Norway requires the VAT
+     *                                                       in NOK as well; without it Taxora converts the VAT at the ECB
+     *                                                       reference rate of the invoice date (or the last one before it).
+     *                                                       Ignored for invoices in NOK.
      */
     public function createTransaction(
         int $enrollmentId,
@@ -774,8 +779,10 @@ final class EReportingEndpoint
         ComplianceEInvoiceFormat|string|null $eInvoiceFormat = null,
         ComplianceInvoiceDelivery|string|null $delivery = null,
         float|int|string|null $paidAmount = null,
+        float|int|string|null $taxAmountInTaxCurrency = null,
     ): ComplianceTransaction {
         [$paymentMethod, $paidAmount] = $this->normalizePayment($paymentMethod, $paymentMethodText, $paidAmount);
+        $taxAmountInTaxCurrency = $this->normalizeTaxAmountInTaxCurrency($taxAmountInTaxCurrency);
         $this->assertPositiveId($enrollmentId, 'enrollmentId');
         $type = $this->enumValue($transactionType, self::TRANSACTION_TYPES, 'transactionType');
         $this->assertInvoiceNumber($invoiceNumber);
@@ -827,6 +834,7 @@ final class EReportingEndpoint
             'invoice_lines_attributes' => $this->invoiceLinesToArray($invoiceLines),
             'payment_method' => $paymentMethod,
             'paid_amount' => $paidAmount,
+            'tax_amount_in_tax_currency' => $taxAmountInTaxCurrency,
             'remittance_information' => $remittanceInformation,
             'payment_method_text' => $paymentMethodText,
             'payment_terms' => $paymentTerms,
@@ -1050,7 +1058,7 @@ final class EReportingEndpoint
      * through this method.
      *
      * The e-invoicing fields ($counterpartyRegisterId … $extraInfo, $eInvoiceFormat,
-     * $delivery) behave as in
+     * $delivery, $taxAmountInTaxCurrency) behave as in
      * {@see createTransaction()}; they are merged into the stored ones. $invoicePdf
      * (path, raw bytes or base64) replaces a PDF that is still waiting to be sent.
      *
@@ -1094,8 +1102,10 @@ final class EReportingEndpoint
         ComplianceEInvoiceFormat|string|null $eInvoiceFormat = null,
         ComplianceInvoiceDelivery|string|null $delivery = null,
         float|int|string|null $paidAmount = null,
+        float|int|string|null $taxAmountInTaxCurrency = null,
     ): ComplianceTransaction {
         [$paymentMethod, $paidAmount] = $this->normalizePayment($paymentMethod, $paymentMethodText, $paidAmount);
+        $taxAmountInTaxCurrency = $this->normalizeTaxAmountInTaxCurrency($taxAmountInTaxCurrency);
         $this->assertPositiveId($id, 'id');
         if ($invoiceNumber !== null) {
             $this->assertInvoiceNumber($invoiceNumber);
@@ -1129,6 +1139,7 @@ final class EReportingEndpoint
             'invoice_lines_attributes' => $invoiceLines !== null ? $this->invoiceLinesToArray($invoiceLines) : null,
             'payment_method' => $paymentMethod,
             'paid_amount' => $paidAmount,
+            'tax_amount_in_tax_currency' => $taxAmountInTaxCurrency,
             'remittance_information' => $remittanceInformation,
             'payment_method_text' => $paymentMethodText,
             'payment_terms' => $paymentTerms,
@@ -1849,6 +1860,17 @@ final class EReportingEndpoint
         if (strlen($invoiceNumber) > 50) {
             throw new InvalidArgumentException('invoiceNumber must not exceed 50 characters.');
         }
+    }
+
+    /** The seller's own NOK amount (Norway, foreign-currency invoice), as a two-decimal string. */
+    private function normalizeTaxAmountInTaxCurrency(float|int|string|null $amount): ?string
+    {
+        if ($amount === null) {
+            return null;
+        }
+        $this->assertAmount($amount, 'taxAmountInTaxCurrency');
+
+        return number_format((float) $amount, 2, '.', '');
     }
 
     private function assertAmount(float|int|string $amount, string $param): void

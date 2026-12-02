@@ -2,6 +2,14 @@
 
 Release notes for earlier versions are on the GitHub releases page.
 
+## [Unreleased]
+
+- `createTransaction()` / `updateTransaction()` take `taxAmountInTaxCurrency` (Norway): the VAT in
+  NOK at your own exchange rate for an invoice in another currency, sent as
+  `tax_amount_in_tax_currency` (two decimals). Without it Taxora keeps converting the VAT at the
+  ECB reference rate of the invoice date. Ignored for invoices in NOK. The API has accepted the
+  field since 1.84.0, so this release needs no new API version.
+
 ## 1.19.0
 
 France results that rest only on the DGFiP list. **Requires API version 1.230.0** — do not

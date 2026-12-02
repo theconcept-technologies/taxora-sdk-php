@@ -611,6 +611,47 @@ final class EReportingEndpointTest extends TestCase
         self::assertSame('120.00', $body['paid_amount']);
     }
 
+    public function testCreateTransactionSendsOwnNokVatAmount(): void
+    {
+        $http = new SequenceHttpClient([
+            new Response(201, ['Content-Type' => 'application/json'], json_encode(['success' => true, 'data' => self::transactionPayload()], JSON_UNESCAPED_SLASHES)),
+        ]);
+
+        $this->createEndpoint($http)->createTransaction(
+            enrollmentId: 12,
+            transactionType: ComplianceTransactionType::B2B_DOMESTIC_OUTBOUND,
+            invoiceNumber: 'NO-1',
+            invoiceDate: '2026-06-15',
+            subtotal: 100,
+            total: 125,
+            invoiceLines: [new ComplianceInvoiceLine(description: 'Item', quantity: 1, price: 100, taxes: [new ComplianceLineTax(name: 'MVA', percent: 25, category: 'S')])],
+            taxAmount: 25,
+            currency: 'EUR',
+            taxAmountInTaxCurrency: 293.125,
+        );
+
+        $body = json_decode((string) $http->requests[0]->getBody(), true);
+        self::assertSame('293.13', $body['tax_amount_in_tax_currency']);
+    }
+
+    public function testTransactionOmitsOwnNokVatAmountUnlessGivenAndRejectsNonNumeric(): void
+    {
+        $http = new SequenceHttpClient([
+            new Response(200, ['Content-Type' => 'application/json'], json_encode(['success' => true, 'data' => self::transactionPayload()], JSON_UNESCAPED_SLASHES)),
+            new Response(200, ['Content-Type' => 'application/json'], json_encode(['success' => true, 'data' => self::transactionPayload()], JSON_UNESCAPED_SLASHES)),
+        ]);
+        $endpoint = $this->createEndpoint($http);
+
+        $endpoint->updateTransaction(id: 5, taxAmountInTaxCurrency: '120.5');
+        $endpoint->updateTransaction(id: 5, extraInfo: 'note');
+
+        self::assertSame('120.50', json_decode((string) $http->requests[0]->getBody(), true)['tax_amount_in_tax_currency']);
+        self::assertArrayNotHasKey('tax_amount_in_tax_currency', json_decode((string) $http->requests[1]->getBody(), true));
+
+        $this->expectException(\InvalidArgumentException::class);
+        $endpoint->updateTransaction(id: 5, taxAmountInTaxCurrency: 'abc');
+    }
+
     public function testCreateTransactionRefusesBadPaymentInputBeforeHttp(): void
     {
         $endpoint = $this->createEndpoint(new SequenceHttpClient([]));

@@ -708,6 +708,29 @@ echo $tx->state->value;                       // pending / submitted / error
 echo $tx->providerState;                      // delivery state: sent, accepted, refused, paid, …
 ```
 
+#### Invoices in EUR or another currency: the VAT in NOK
+
+Norway requires the VAT to be stated in NOK as well when the invoice is in another
+currency. You do not have to do anything: for an invoice whose `currency` is not NOK,
+Taxora adds `TaxCurrencyCode = NOK` and the VAT in NOK, converted at the **ECB reference
+rate of the invoice date** (or the last rate published before it, e.g. at weekends). If no
+rate is available, the invoice is not sent; it stays `pending` with a `submissionError`.
+
+If your bookkeeping or MVA return uses another rate (e.g. Norges Bank), send your own NOK
+amount so that the e-invoice and your books match:
+
+```php
+$client->eReporting()->createTransaction(
+    // … as above, with currency: 'EUR'
+    currency: 'EUR',
+    taxAmount: 25.00,                 // VAT in EUR
+    taxAmountInTaxCurrency: 293.13,   // the same VAT in NOK, at your own rate
+);
+```
+
+`taxAmountInTaxCurrency` is ignored for invoices in NOK and works on `updateTransaction()`
+as well while the transaction is still pending.
+
 #### 4. Send a credit note
 
 ```php
