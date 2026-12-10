@@ -2,6 +2,15 @@
 
 Release notes for earlier versions are on the GitHub releases page.
 
+## 1.21.0
+
+- New webhook event `compliance.transaction.payment_changed`
+  (`WebhookEventType::COMPLIANCE_TRANSACTION_PAYMENT_CHANGED`) with the typed
+  `ComplianceTransactionPaymentChangedEvent` (`isPaid`, `paidAt`, `paidSource` `buyer` | `manual`,
+  `isReportedByBuyer()`). Opt-in: subscribe your endpoint to it. Fires when a sent e-invoice becomes
+  paid (buyer's Peppol payment report or marked paid in Taxora) or a manual mark is taken back.
+- `Version::SDK` is 1.21.0.
+
 ## 1.20.0
 
 Norway: state the VAT in NOK at your own exchange rate. Needs no new API version (the API has

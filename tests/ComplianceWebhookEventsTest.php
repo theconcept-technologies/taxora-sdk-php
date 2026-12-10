@@ -5,6 +5,7 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 use Taxora\Sdk\Enums\ComplianceTransactionState;
 use Taxora\Sdk\Webhooks\ComplianceLedgerStateChangedEvent;
+use Taxora\Sdk\Webhooks\ComplianceTransactionPaymentChangedEvent;
 use Taxora\Sdk\Webhooks\ComplianceTransactionStateChangedEvent;
 use Taxora\Sdk\Webhooks\WebhookEventType;
 use Taxora\Sdk\Webhooks\WebhookSignature;
@@ -154,10 +155,70 @@ final class ComplianceWebhookEventsTest extends TestCase
             'vat.state_changed',
             'compliance.ledger.state_changed',
             'compliance.transaction.state_changed',
+            'compliance.transaction.payment_changed',
             'enrichment.completed',
             'enrichment.updated',
             'webhook.test',
         ], array_column(WebhookEventType::cases(), 'value'));
         self::assertNull(WebhookEventType::tryFrom('some.future_event'));
+    }
+
+    public function testTransactionPaymentChangedFromSignedPayload(): void
+    {
+        $body = (string) json_encode([
+            'id' => 'evt-paid',
+            'event' => 'compliance.transaction.payment_changed',
+            'timestamp' => self::NOW,
+            'data' => ['object' => [
+                'id' => 88,
+                'invoice_number' => 'NO-2026-0001',
+                'internal_reference' => 'ERP-4711',
+                'country' => 'no',
+                'state' => 'submitted',
+                'provider_state' => 'paid',
+                'is_paid' => true,
+                'paid_at' => '2026-12-10',
+                'paid_source' => 'buyer',
+            ]],
+        ]);
+        $header = WebhookSignature::generateHeader($body, self::SECRET, self::NOW);
+        $event = WebhookSignature::constructEvent($body, $header, self::SECRET, now: self::NOW);
+
+        self::assertSame(WebhookEventType::COMPLIANCE_TRANSACTION_PAYMENT_CHANGED, WebhookEventType::tryFrom($event['event']));
+
+        $payment = ComplianceTransactionPaymentChangedEvent::fromEvent($event);
+        self::assertSame(88, $payment->transactionId);
+        self::assertTrue($payment->isPaid);
+        self::assertSame('2026-12-10', $payment->paidAt);
+        self::assertSame('buyer', $payment->paidSource);
+        self::assertTrue($payment->isReportedByBuyer());
+        self::assertSame(ComplianceTransactionState::SUBMITTED, $payment->state);
+        self::assertSame('ERP-4711', $payment->internalReference);
+        self::assertSame('paid', $payment->providerState);
+    }
+
+    public function testTransactionPaymentChangedUnmarked(): void
+    {
+        $payment = ComplianceTransactionPaymentChangedEvent::fromEvent([
+            'id' => 'evt-unpaid',
+            'event' => 'compliance.transaction.payment_changed',
+            'timestamp' => self::NOW,
+            'data' => ['object' => ['id' => 88, 'state' => 'submitted', 'is_paid' => false, 'paid_at' => null, 'paid_source' => null]],
+        ]);
+        self::assertFalse($payment->isPaid);
+        self::assertNull($payment->paidAt);
+        self::assertNull($payment->paidSource);
+        self::assertFalse($payment->isReportedByBuyer());
+    }
+
+    public function testTransactionPaymentChangedRejectsOtherEvents(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        ComplianceTransactionPaymentChangedEvent::fromEvent([
+            'id' => 'evt-x',
+            'event' => 'compliance.transaction.state_changed',
+            'timestamp' => self::NOW,
+            'data' => ['object' => ['id' => 88]],
+        ]);
     }
 }

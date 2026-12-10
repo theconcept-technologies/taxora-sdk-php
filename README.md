@@ -1142,11 +1142,13 @@ http_response_code(200);
 - Dedupe on `$event['id']` (= `Taxora-Webhook-Id`), which stays the same across retries.
 
 **Event types.** `WebhookEventType` lists every event name (`vat.validated`, `vat.state_changed`,
-`compliance.transaction.state_changed`, `compliance.ledger.state_changed`, `enrichment.completed`,
-`enrichment.updated`, `webhook.test`). The two compliance events have typed payload objects:
+`compliance.transaction.state_changed`, `compliance.transaction.payment_changed`,
+`compliance.ledger.state_changed`, `enrichment.completed`, `enrichment.updated`, `webhook.test`). The
+compliance events have typed payload objects:
 
 ```php
 use Taxora\Sdk\Webhooks\ComplianceLedgerStateChangedEvent;
+use Taxora\Sdk\Webhooks\ComplianceTransactionPaymentChangedEvent;
 use Taxora\Sdk\Webhooks\ComplianceTransactionStateChangedEvent;
 use Taxora\Sdk\Webhooks\WebhookEventType;
 
@@ -1165,6 +1167,10 @@ switch (WebhookEventType::tryFrom($event['event'])) {
             // The buyer refused the e-invoice ($tx->rejectionReason) — issue a credit note.
         }
         break;
+    case WebhookEventType::COMPLIANCE_TRANSACTION_PAYMENT_CHANGED:
+        $payment = ComplianceTransactionPaymentChangedEvent::fromEvent($event);
+        // $payment->isPaid, $payment->paidAt (Y-m-d), $payment->paidSource ("buyer" | "manual")
+        break;
     case WebhookEventType::COMPLIANCE_LEDGER_STATE_CHANGED:
         $ledger = ComplianceLedgerStateChangedEvent::fromEvent($event);
         // $ledger->ledgerId, $ledger->state (e.g. registered, refused), $ledger->ledgerType, $ledger->ledgerDate
@@ -1179,6 +1185,11 @@ own state (`submitted`, `error`, `not_required`) and the provider's delivery sta
 `refused`, `paid`, …). It is never sent twice for the same state and never for the transient
 `sending`. Fields added later (`internalReference`, the previous states, `buyerRejected`,
 `rejectionReason`, `submissionError`, `deliveryCheck`) are null / false on older deliveries.
+
+`compliance.transaction.payment_changed` is **opt-in** (subscribe the endpoint to it): it fires when a
+sent e-invoice becomes paid — the buyer reported the payment over Peppol (`paidSource` `buyer`) or it
+was marked paid in Taxora (`manual`) — and when a manual mark is taken back (`isPaid` false). Not sent
+for French DGFiP e-reporting transactions.
 
 Transactions carry the same signal: `$tx->buyerRejected` / `$tx->rejectionReason`. To find
 rejected invoices: `listTransactions(providerState: 'refused')`.

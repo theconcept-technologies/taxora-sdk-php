@@ -17,6 +17,8 @@ enum WebhookEventType: string
     case COMPLIANCE_LEDGER_STATE_CHANGED = 'compliance.ledger.state_changed';
     /** A compliance transaction changed state (sent, error, …) — {@see ComplianceTransactionStateChangedEvent}. */
     case COMPLIANCE_TRANSACTION_STATE_CHANGED = 'compliance.transaction.state_changed';
+    /** A sent e-invoice became paid or unpaid (opt-in) — {@see ComplianceTransactionPaymentChangedEvent}. */
+    case COMPLIANCE_TRANSACTION_PAYMENT_CHANGED = 'compliance.transaction.payment_changed';
     case ENRICHMENT_COMPLETED = 'enrichment.completed';
     /** A row of an already completed enrichment changed afterwards (follow-up research). */
     case ENRICHMENT_UPDATED = 'enrichment.updated';
