@@ -856,6 +856,38 @@ if ($tx->hasPdf()) {
 
 No PDF available (yet) → `HttpException` with status `409`.
 
+### 🏷️ Discounts (e-invoicing)
+
+Discounts go into the e-invoice as real allowances (EN 16931), so the buyer sees "10 % discount"
+instead of a negative line. Negative lines keep working as before. Discounts need to be enabled for
+your account; without that the API answers `422` with a message saying so.
+
+```php
+use Taxora\Sdk\ValueObjects\ComplianceInvoiceDiscount;
+use Taxora\Sdk\ValueObjects\ComplianceInvoiceLine;
+use Taxora\Sdk\ValueObjects\ComplianceInvoiceTotals;
+use Taxora\Sdk\ValueObjects\ComplianceLineDiscount;
+use Taxora\Sdk\ValueObjects\ComplianceLineTax;
+
+$lines = [
+    // 10 % off this line (or ComplianceLineDiscount::amount(15) for a fixed amount)
+    new ComplianceInvoiceLine('Calendar', 10, 15, [ComplianceLineTax::rate(25, 'MVA')],
+        discount: ComplianceLineDiscount::percent(10)),
+    new ComplianceInvoiceLine('Book', 4, 20, [ComplianceLineTax::rate(15, 'MVA')]),
+];
+// On the whole invoice: split over the tax rates by their net, or only one rate with taxPercent.
+$discounts = [ComplianceInvoiceDiscount::percent(5, 'Loyalty discount')];
+
+$totals = ComplianceInvoiceTotals::fromLines($lines, discounts: $discounts); // 204.25 + 43.46 = 247.71
+$client->eReporting()->createTransaction(..., subtotal: $totals->subtotal, taxAmount: $totals->taxAmount,
+    total: $totals->total, invoiceLines: $lines, discounts: $discounts);
+```
+
+Several invoice discounts are applied in the order given. `updateTransaction(discounts: [])` removes
+them; without `discounts` the stored ones are split again over new lines. A full credit note
+(`createCreditNote($original, ...)`) takes over the line and invoice discounts of the original.
+`$transaction->discounts` lists the invoice discounts of a stored transaction.
+
 ### 💳 Payment method & already paid (all e-invoicing countries)
 
 `paymentMethod` says how the invoice is or was paid, as `ComplianceInvoicePaymentMeans`. It becomes the

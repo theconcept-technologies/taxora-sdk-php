@@ -9,7 +9,8 @@ use InvalidArgumentException;
 /**
  * One invoice line of a compliance transaction (input). Every line needs at
  * least one {@see ComplianceLineTax}; `unit` is the optional B2Brouter unit
- * code (e.g. 9 = "unit").
+ * code (e.g. 9 = "unit"). `discount` (e-invoicing, optional) takes a percentage
+ * or a fixed amount off quantity × price, see {@see ComplianceLineDiscount}.
  */
 final readonly class ComplianceInvoiceLine
 {
@@ -22,6 +23,7 @@ final readonly class ComplianceInvoiceLine
         public float|int|string $price,
         public array $taxes,
         public ?int $unit = null,
+        public ?ComplianceLineDiscount $discount = null,
     ) {
         if (trim($description) === '') {
             throw new InvalidArgumentException('Invoice line description must not be empty.');
@@ -64,6 +66,7 @@ final readonly class ComplianceInvoiceLine
             price: is_numeric($data['price'] ?? null) ? $data['price'] : 0,
             taxes: $taxes,
             unit: isset($data['unit']) ? (int) $data['unit'] : null,
+            discount: is_array($data['discount'] ?? null) ? ComplianceLineDiscount::fromArray($data['discount']) : null,
         );
     }
 
@@ -84,6 +87,10 @@ final readonly class ComplianceInvoiceLine
             static fn (ComplianceLineTax $tax): array => $tax->toArray(),
             $this->taxes,
         );
+
+        if ($this->discount !== null) {
+            $line['discount'] = $this->discount->toArray();
+        }
 
         return $line;
     }

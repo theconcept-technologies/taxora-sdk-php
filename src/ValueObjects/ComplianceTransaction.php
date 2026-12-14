@@ -30,6 +30,7 @@ final readonly class ComplianceTransaction
      * @param string|null $pdfUrl where to download the invoice as a readable PDF (the attached seller PDF or the provider's rendering of the e-invoice; API-key auth) — see EReportingEndpoint::getTransactionPdf(); null while none is available
      * @param bool $buyerRejected e-invoicing: the buyer refused the invoice (provider state refused) — correct it with a credit note
      * @param string|null $rejectionReason e-invoicing: the buyer's reason for the rejection, when given
+     * @param list<ComplianceInvoiceDiscount> $discounts e-invoicing: the discounts on the whole invoice, in the order applied (line discounts are in $invoiceLines)
      * @param ComplianceEurEquivalent|null $eurEquivalent non-EUR invoices: the amounts in EUR at the ECB reference rate of the invoice date; null for EUR invoices or when no rate is known
      */
     public function __construct(
@@ -79,6 +80,7 @@ final readonly class ComplianceTransaction
         public bool $buyerRejected = false,
         public ?string $rejectionReason = null,
         public ?ComplianceEurEquivalent $eurEquivalent = null,
+        public array $discounts = [],
     ) {
     }
 
@@ -132,6 +134,7 @@ final readonly class ComplianceTransaction
             buyerRejected: (bool) ($data['buyer_rejected'] ?? false),
             rejectionReason: isset($data['rejection_reason']) ? (string) $data['rejection_reason'] : null,
             eurEquivalent: is_array($data['eur_equivalent'] ?? null) ? ComplianceEurEquivalent::fromArray($data['eur_equivalent']) : null,
+            discounts: self::discountsOf($data),
         );
     }
 
@@ -157,6 +160,26 @@ final readonly class ComplianceTransaction
     public function isNotRequired(): bool
     {
         return $this->state === ComplianceTransactionState::NOT_REQUIRED;
+    }
+
+    /**
+     * @param array<string,mixed> $data
+     * @return list<ComplianceInvoiceDiscount>
+     */
+    private static function discountsOf(array $data): array
+    {
+        $result = [];
+        foreach ((array) ($data['discounts'] ?? []) as $discount) {
+            if (is_array($discount)) {
+                /** @var array<string,mixed> $discount */
+                $parsed = ComplianceInvoiceDiscount::fromArray($discount);
+                if ($parsed !== null) {
+                    $result[] = $parsed;
+                }
+            }
+        }
+
+        return $result;
     }
 
     /**

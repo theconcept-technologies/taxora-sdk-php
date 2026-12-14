@@ -37,6 +37,7 @@ use Taxora\Sdk\ValueObjects\ComplianceDeliveryDecision;
 use Taxora\Sdk\ValueObjects\ComplianceEnrollment;
 use Taxora\Sdk\ValueObjects\ComplianceEnrollmentPage;
 use Taxora\Sdk\ValueObjects\ComplianceImportResult;
+use Taxora\Sdk\ValueObjects\ComplianceInvoiceDiscount;
 use Taxora\Sdk\ValueObjects\ComplianceInvoiceLine;
 use Taxora\Sdk\ValueObjects\ComplianceNotificationSettings;
 use Taxora\Sdk\ValueObjects\ComplianceOfferings;
@@ -742,6 +743,12 @@ final class EReportingEndpoint
      *                                                       in NOK as well; without it Taxora converts the VAT at the ECB
      *                                                       reference rate of the invoice date (or the last one before it).
      *                                                       Ignored for invoices in NOK.
+     * @param list<ComplianceInvoiceDiscount>|null $discounts e-invoicing: discounts on the whole invoice, applied in this
+     *                                                       order (see {@see ComplianceInvoiceDiscount}); line discounts go
+     *                                                       on the lines ({@see ComplianceInvoiceLine::$discount}). The header
+     *                                                       amounts are after all discounts —
+     *                                                       {@see \Taxora\Sdk\ValueObjects\ComplianceInvoiceTotals::fromLines()}
+     *                                                       computes them. Needs discounts enabled for your account (422 otherwise).
      */
     public function createTransaction(
         int $enrollmentId,
@@ -780,6 +787,7 @@ final class EReportingEndpoint
         ComplianceInvoiceDelivery|string|null $delivery = null,
         float|int|string|null $paidAmount = null,
         float|int|string|null $taxAmountInTaxCurrency = null,
+        ?array $discounts = null,
     ): ComplianceTransaction {
         [$paymentMethod, $paidAmount] = $this->normalizePayment($paymentMethod, $paymentMethodText, $paidAmount);
         $taxAmountInTaxCurrency = $this->normalizeTaxAmountInTaxCurrency($taxAmountInTaxCurrency);
@@ -840,6 +848,7 @@ final class EReportingEndpoint
             'payment_terms' => $paymentTerms,
             'submit_now' => $submitNow,
             'internal_reference' => $internalReference,
+            'discounts' => $discounts !== null && $discounts !== [] ? $this->discountsToArray($discounts) : null,
         ], static fn ($v) => $v !== null) + $invoiceFields + $this->invoicePdfFields($invoicePdf, $invoicePdfFilename);
 
         $payload = $this->jsonPost($this->uri('/compliance/transactions'), $body);
@@ -868,7 +877,8 @@ final class EReportingEndpoint
      * @param ComplianceTransaction $original the invoice to credit, as returned by getTransaction()/createTransaction()
      * @param string $creditNoteNumber the credit note's own number (max 50 characters)
      * @param DateTimeInterface|string|null $invoiceDate defaults to today
-     * @param list<ComplianceInvoiceLine>|null $invoiceLines partial credit: the credited lines
+     * @param list<ComplianceInvoiceLine>|null $invoiceLines partial credit: the credited lines (a full credit also takes
+     *                                                    over the invoice discounts of $original)
      * @param ComplianceEInvoiceFormat|string|null $eInvoiceFormat Germany: format of the credit note (not taken from
      *                                                            $original, which does not expose it; server default zugferd)
      * @param ComplianceInvoiceDelivery|string|null $delivery Germany: "email" (server default) or "download"
@@ -907,6 +917,7 @@ final class EReportingEndpoint
             throw new InvalidArgumentException('For a partial credit pass invoiceLines, subtotal, taxAmount and total together.');
         }
 
+        $discounts = null;
         if ($invoiceLines === null) {
             $invoiceLines = array_map(
                 static fn (array $line): ComplianceInvoiceLine => ComplianceInvoiceLine::fromArray($line),
@@ -918,6 +929,8 @@ final class EReportingEndpoint
             $subtotal = $original->subtotal;
             $taxAmount = $original->taxAmount;
             $total = $original->total;
+            // The invoice discounts belong to these amounts: the full credit carries them over.
+            $discounts = $original->discounts !== [] ? $original->discounts : null;
         }
 
         return $this->createTransaction(
@@ -949,6 +962,7 @@ final class EReportingEndpoint
             internalReference: $internalReference,
             eInvoiceFormat: $eInvoiceFormat,
             delivery: $delivery,
+            discounts: $discounts ?? null,
         );
     }
 
@@ -1066,6 +1080,9 @@ final class EReportingEndpoint
      * above: an empty string clears it.
      *
      * @param list<ComplianceInvoiceLine>|null $invoiceLines when provided, replaces all invoice lines
+     * @param list<ComplianceInvoiceDiscount>|null $discounts when provided, replaces the invoice discounts ([] removes
+     *                                                       them); when omitted, the stored ones are split again over the
+     *                                                       new lines
      */
     public function updateTransaction(
         int $id,
@@ -1103,6 +1120,7 @@ final class EReportingEndpoint
         ComplianceInvoiceDelivery|string|null $delivery = null,
         float|int|string|null $paidAmount = null,
         float|int|string|null $taxAmountInTaxCurrency = null,
+        ?array $discounts = null,
     ): ComplianceTransaction {
         [$paymentMethod, $paidAmount] = $this->normalizePayment($paymentMethod, $paymentMethodText, $paidAmount);
         $taxAmountInTaxCurrency = $this->normalizeTaxAmountInTaxCurrency($taxAmountInTaxCurrency);
@@ -1159,6 +1177,10 @@ final class EReportingEndpoint
             $eInvoiceFormat,
             $delivery,
         ) + $this->invoicePdfFields($invoicePdf, $invoicePdfFilename);
+        if ($discounts !== null) {
+            // An empty list is sent on purpose: it removes the invoice discounts.
+            $body['discounts'] = $discounts === [] ? [] : $this->discountsToArray($discounts);
+        }
 
         if ($body === []) {
             throw new InvalidArgumentException('updateTransaction requires at least one field to update.');
@@ -2123,6 +2145,31 @@ final class EReportingEndpoint
      * @param array<mixed> $invoiceLines
      * @return list<array<string,mixed>>
      */
+    /**
+     * @param array<mixed> $discounts
+     * @return list<array<string,float|string>>
+     */
+    private function discountsToArray(array $discounts): array
+    {
+        if (count($discounts) > 10) {
+            throw new InvalidArgumentException('An invoice takes at most 10 discounts.');
+        }
+
+        $result = [];
+        foreach (array_values($discounts) as $index => $discount) {
+            if (!$discount instanceof ComplianceInvoiceDiscount) {
+                throw new InvalidArgumentException(sprintf(
+                    'discounts[%d] must be a %s instance.',
+                    $index,
+                    ComplianceInvoiceDiscount::class
+                ));
+            }
+            $result[] = $discount->toArray();
+        }
+
+        return $result;
+    }
+
     private function invoiceLinesToArray(array $invoiceLines): array
     {
         if ($invoiceLines === []) {

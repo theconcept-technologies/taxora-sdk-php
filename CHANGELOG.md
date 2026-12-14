@@ -2,6 +2,21 @@
 
 Release notes for earlier versions are on the GitHub releases page.
 
+## [Unreleased]
+
+Discounts on e-invoices, per line and on the whole invoice (needs discounts enabled for the account;
+the API answers 422 otherwise). Nothing changes for invoices without discounts.
+
+- `ComplianceLineDiscount::percent()` / `::amount()` as the new optional `discount` of
+  `ComplianceInvoiceLine` (sent as `invoice_lines_attributes[].discount`).
+- `ComplianceInvoiceDiscount::percent()` / `::amount()` with optional `taxPercent` / `taxCategory`;
+  `createTransaction()` / `updateTransaction()` take `discounts` (sent as `discounts`; `[]` on update
+  removes them).
+- `ComplianceInvoiceTotals::fromLines($lines, discounts: ...)` computes the amounts after all
+  discounts exactly as the API does (VAT per tax rate on the reduced base).
+- `ComplianceTransaction::$discounts`; `createCreditNote()` takes over line and invoice discounts on a
+  full credit.
+
 ## 1.21.0
 
 - New webhook event `compliance.transaction.payment_changed`
