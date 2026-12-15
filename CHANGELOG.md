@@ -4,6 +4,8 @@ Release notes for earlier versions are on the GitHub releases page.
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-12-15
+
 Rounding amount on e-invoices (EN 16931 BT-114, needs rounding enabled for the account; the field is
 ignored otherwise). Nothing changes for invoices without a rounding amount.
 
