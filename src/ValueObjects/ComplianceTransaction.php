@@ -31,6 +31,8 @@ final readonly class ComplianceTransaction
      * @param bool $buyerRejected e-invoicing: the buyer refused the invoice (provider state refused) — correct it with a credit note
      * @param string|null $rejectionReason e-invoicing: the buyer's reason for the rejection, when given
      * @param list<ComplianceInvoiceDiscount> $discounts e-invoicing: the discounts on the whole invoice, in the order applied (line discounts are in $invoiceLines)
+     * @param string|null $roundingAmount e-invoicing: the rounding amount on the e-invoice (BT-114, e.g. "0.48"), included in $total; null without one
+     * @param string|null $roundingAmountSource "request" (you sent it) or "auto" (balanced automatically for the enrollment)
      * @param ComplianceEurEquivalent|null $eurEquivalent non-EUR invoices: the amounts in EUR at the ECB reference rate of the invoice date; null for EUR invoices or when no rate is known
      */
     public function __construct(
@@ -81,6 +83,8 @@ final readonly class ComplianceTransaction
         public ?string $rejectionReason = null,
         public ?ComplianceEurEquivalent $eurEquivalent = null,
         public array $discounts = [],
+        public ?string $roundingAmount = null,
+        public ?string $roundingAmountSource = null,
     ) {
     }
 
@@ -135,6 +139,8 @@ final readonly class ComplianceTransaction
             rejectionReason: isset($data['rejection_reason']) ? (string) $data['rejection_reason'] : null,
             eurEquivalent: is_array($data['eur_equivalent'] ?? null) ? ComplianceEurEquivalent::fromArray($data['eur_equivalent']) : null,
             discounts: self::discountsOf($data),
+            roundingAmount: isset($data['rounding_amount']) ? (string) $data['rounding_amount'] : null,
+            roundingAmountSource: isset($data['rounding_amount_source']) ? (string) $data['rounding_amount_source'] : null,
         );
     }
 

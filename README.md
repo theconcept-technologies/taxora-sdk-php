@@ -888,6 +888,27 @@ them; without `discounts` the stored ones are split again over new lines. A full
 (`createCreditNote($original, ...)`) takes over the line and invoice discounts of the original.
 `$transaction->discounts` lists the invoice discounts of a stored transaction.
 
+### 🪙 Rounding amount (e-invoicing, BT-114)
+
+When your invoicing software rounds the amount due (for example to whole kroner), the total differs a
+little from lines + VAT. Send that difference as `roundingAmount` (at most ±0.99): it goes into the
+e-invoice as the rounding amount (EN 16931 BT-114, `PayableRoundingAmount`), the VAT stays as it is,
+and `total` is subtotal + tax + roundingAmount. Rounding needs to be enabled for your account
+(`$enrollment->invoiceRounding`); without it the field is ignored.
+
+```php
+$lines = [new ComplianceInvoiceLine('Item', 5, '70.4832', [ComplianceLineTax::rate(25, 'MVA')])];
+// Your system shows 441.00; the lines give 352.42 + 88.11 = 440.53.
+$totals = ComplianceInvoiceTotals::fromLines($lines, expectedTotal: 441, tolerance: 0.99);
+$client->eReporting()->createTransaction(..., subtotal: $totals->subtotal, taxAmount: $totals->taxAmount,
+    total: 441, invoiceLines: $lines, roundingAmount: $totals->roundingDifference); // 0.47
+```
+
+Or let Taxora do it for an enrollment: with `updateEnrollmentSettings($enrollmentId, roundingAutoBalance: true)`
+a difference of up to ±0.99 between your total and lines + VAT is added as the rounding amount when you
+send none. `updateTransaction(roundingAmount: 0)` removes a rounding amount; a full credit note takes it
+over. `$transaction->roundingAmount` / `->roundingAmountSource` (`request` or `auto`) show what was used.
+
 ### 💳 Payment method & already paid (all e-invoicing countries)
 
 `paymentMethod` says how the invoice is or was paid, as `ComplianceInvoicePaymentMeans`. It becomes the

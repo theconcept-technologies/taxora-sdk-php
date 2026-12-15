@@ -18,6 +18,9 @@ final readonly class ComplianceEnrollment
     /**
      * @param array<string,mixed> $regimeConfig regime-specific settings, e.g. naf_code / enterprise_size / type_operation
      * @param ComplianceService|null $service the booked service; null when the server predates per-country services
+     * @param bool $invoiceRounding e-invoicing: rounding amounts (BT-114) are enabled for your account
+     * @param bool|null $roundingAutoBalance with $invoiceRounding: differences up to ±0.99 are balanced automatically
+     *                                       (see EReportingEndpoint::updateEnrollmentSettings()); null otherwise
      */
     public function __construct(
         public int $id,
@@ -39,6 +42,8 @@ final readonly class ComplianceEnrollment
         public ?string $createdAt,
         public ?string $updatedAt,
         public ?ComplianceService $service = null,
+        public bool $invoiceRounding = false,
+        public ?bool $roundingAutoBalance = null,
     ) {
     }
 
@@ -65,6 +70,8 @@ final readonly class ComplianceEnrollment
             createdAt: isset($data['created_at']) ? (string) $data['created_at'] : null,
             updatedAt: isset($data['updated_at']) ? (string) $data['updated_at'] : null,
             service: isset($data['service']) ? ComplianceService::fromValue($data['service']) : null,
+            invoiceRounding: ($data['invoice_rounding'] ?? false) === true,
+            roundingAutoBalance: isset($data['rounding_auto_balance']) ? (bool) $data['rounding_auto_balance'] : null,
         );
     }
 }

@@ -561,6 +561,26 @@ final class EReportingEndpoint
     }
 
     /**
+     * Change an e-invoicing enrollment's settings. $roundingAutoBalance: when your total differs from
+     * lines + VAT by up to ±0.99 and you send no roundingAmount, Taxora adds the difference as the
+     * rounding amount (BT-114) on the e-invoice; the VAT stays as it is. Needs rounding enabled for your
+     * account ({@see ComplianceEnrollment::$invoiceRounding}); otherwise the API answers 422.
+     */
+    public function updateEnrollmentSettings(int $id, bool $roundingAutoBalance): ComplianceEnrollment
+    {
+        $this->assertPositiveId($id, 'id');
+
+        $payload = $this->jsonSend(
+            'PATCH',
+            $this->uri('/compliance/enrollments/' . $id . '/settings'),
+            ['rounding_auto_balance' => $roundingAutoBalance],
+            [200]
+        );
+
+        return ComplianceEnrollment::fromArray($this->extractData($payload));
+    }
+
+    /**
      * Look up company data in the French SIRENE registry by SIRET, SIREN or
      * French VAT number — handy to prefill createEnrollment().
      *
@@ -749,6 +769,12 @@ final class EReportingEndpoint
      *                                                       amounts are after all discounts —
      *                                                       {@see \Taxora\Sdk\ValueObjects\ComplianceInvoiceTotals::fromLines()}
      *                                                       computes them. Needs discounts enabled for your account (422 otherwise).
+     * @param float|int|string|null $roundingAmount e-invoicing: the rounding amount (EN 16931 BT-114, at most ±0.99 with two
+     *                                              decimals) when your invoicing software rounds the amount due, e.g. to whole
+     *                                              kroner. $total is then subtotal + tax + roundingAmount; the VAT stays as it
+     *                                              is. {@see \Taxora\Sdk\ValueObjects\ComplianceInvoiceTotals::fromLines()} with
+     *                                              your total as expectedTotal (tolerance 0.99) gives it as roundingDifference.
+     *                                              Needs rounding enabled for your account (otherwise the field is ignored).
      */
     public function createTransaction(
         int $enrollmentId,
@@ -788,6 +814,7 @@ final class EReportingEndpoint
         float|int|string|null $paidAmount = null,
         float|int|string|null $taxAmountInTaxCurrency = null,
         ?array $discounts = null,
+        float|int|string|null $roundingAmount = null,
     ): ComplianceTransaction {
         [$paymentMethod, $paidAmount] = $this->normalizePayment($paymentMethod, $paymentMethodText, $paidAmount);
         $taxAmountInTaxCurrency = $this->normalizeTaxAmountInTaxCurrency($taxAmountInTaxCurrency);
@@ -849,6 +876,7 @@ final class EReportingEndpoint
             'submit_now' => $submitNow,
             'internal_reference' => $internalReference,
             'discounts' => $discounts !== null && $discounts !== [] ? $this->discountsToArray($discounts) : null,
+            'rounding_amount' => $this->normalizeRoundingAmount($roundingAmount, false),
         ], static fn ($v) => $v !== null) + $invoiceFields + $this->invoicePdfFields($invoicePdf, $invoicePdfFilename);
 
         $payload = $this->jsonPost($this->uri('/compliance/transactions'), $body);
@@ -918,6 +946,7 @@ final class EReportingEndpoint
         }
 
         $discounts = null;
+        $roundingAmount = null;
         if ($invoiceLines === null) {
             $invoiceLines = array_map(
                 static fn (array $line): ComplianceInvoiceLine => ComplianceInvoiceLine::fromArray($line),
@@ -931,6 +960,8 @@ final class EReportingEndpoint
             $total = $original->total;
             // The invoice discounts belong to these amounts: the full credit carries them over.
             $discounts = $original->discounts !== [] ? $original->discounts : null;
+            // So does the rounding amount: the total includes it.
+            $roundingAmount = $original->roundingAmount;
         }
 
         return $this->createTransaction(
@@ -963,6 +994,7 @@ final class EReportingEndpoint
             eInvoiceFormat: $eInvoiceFormat,
             delivery: $delivery,
             discounts: $discounts ?? null,
+            roundingAmount: $roundingAmount,
         );
     }
 
@@ -1083,6 +1115,9 @@ final class EReportingEndpoint
      * @param list<ComplianceInvoiceDiscount>|null $discounts when provided, replaces the invoice discounts ([] removes
      *                                                       them); when omitted, the stored ones are split again over the
      *                                                       new lines
+     * @param float|int|string|null $roundingAmount when provided, replaces the rounding amount (BT-114, at most ±0.99); 0
+     *                                              removes it. When omitted, a rounding amount you sent before stays and is
+     *                                              checked against the new amounts.
      */
     public function updateTransaction(
         int $id,
@@ -1121,6 +1156,7 @@ final class EReportingEndpoint
         float|int|string|null $paidAmount = null,
         float|int|string|null $taxAmountInTaxCurrency = null,
         ?array $discounts = null,
+        float|int|string|null $roundingAmount = null,
     ): ComplianceTransaction {
         [$paymentMethod, $paidAmount] = $this->normalizePayment($paymentMethod, $paymentMethodText, $paidAmount);
         $taxAmountInTaxCurrency = $this->normalizeTaxAmountInTaxCurrency($taxAmountInTaxCurrency);
@@ -1180,6 +1216,10 @@ final class EReportingEndpoint
         if ($discounts !== null) {
             // An empty list is sent on purpose: it removes the invoice discounts.
             $body['discounts'] = $discounts === [] ? [] : $this->discountsToArray($discounts);
+        }
+        if ($roundingAmount !== null) {
+            // 0 is sent on purpose: it removes the rounding amount.
+            $body['rounding_amount'] = $this->normalizeRoundingAmount($roundingAmount, true);
         }
 
         if ($body === []) {
@@ -1790,6 +1830,33 @@ final class EReportingEndpoint
         }
 
         return [$value, $paidAmount];
+    }
+
+    /**
+     * Rounding amount (BT-114): numeric, at most ±0.99, at most two decimals; sent with two decimals.
+     * Zero means "none": dropped on create, kept on update (where it removes a stored one).
+     */
+    private function normalizeRoundingAmount(float|int|string|null $roundingAmount, bool $keepZero): ?string
+    {
+        if ($roundingAmount === null) {
+            return null;
+        }
+        $this->assertAmount($roundingAmount, 'roundingAmount');
+        $value = round((float) $roundingAmount, 2);
+        $tooPrecise = is_float($roundingAmount)
+            ? abs($value - $roundingAmount) > 1e-9
+            : strlen(rtrim(explode('.', trim((string) $roundingAmount) . '.')[1], '0')) > 2;
+        if ($tooPrecise) {
+            throw new InvalidArgumentException('roundingAmount takes at most two decimals.');
+        }
+        if (abs($value) > 0.99) {
+            throw new InvalidArgumentException('roundingAmount must be between -0.99 and 0.99.');
+        }
+        if ($value == 0.0 && !$keepZero) {
+            return null;
+        }
+
+        return number_format($value, 2, '.', '');
     }
 
     private function enumValue(BackedEnum|string $value, array $allowed, string $param): string
