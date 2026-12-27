@@ -21,6 +21,7 @@ final readonly class ComplianceEnrollment
      * @param bool $invoiceRounding e-invoicing: rounding amounts (BT-114) are enabled for your account
      * @param bool|null $roundingAutoBalance with $invoiceRounding: differences up to ±0.99 are balanced automatically
      *                                       (see EReportingEndpoint::updateEnrollmentSettings()); null otherwise
+     * @param ComplianceInvoiceContact|null $invoiceContact contact on your invoices; null when you cannot change it for this enrollment
      */
     public function __construct(
         public int $id,
@@ -44,6 +45,7 @@ final readonly class ComplianceEnrollment
         public ?ComplianceService $service = null,
         public bool $invoiceRounding = false,
         public ?bool $roundingAutoBalance = null,
+        public ?ComplianceInvoiceContact $invoiceContact = null,
     ) {
     }
 
@@ -72,6 +74,7 @@ final readonly class ComplianceEnrollment
             service: isset($data['service']) ? ComplianceService::fromValue($data['service']) : null,
             invoiceRounding: ($data['invoice_rounding'] ?? false) === true,
             roundingAutoBalance: isset($data['rounding_auto_balance']) ? (bool) $data['rounding_auto_balance'] : null,
+            invoiceContact: is_array($data['invoice_contact'] ?? null) ? ComplianceInvoiceContact::fromArray($data['invoice_contact']) : null,
         );
     }
 }

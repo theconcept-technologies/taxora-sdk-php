@@ -561,19 +561,44 @@ final class EReportingEndpoint
     }
 
     /**
-     * Change an e-invoicing enrollment's settings. $roundingAutoBalance: when your total differs from
-     * lines + VAT by up to ±0.99 and you send no roundingAmount, Taxora adds the difference as the
-     * rounding amount (BT-114) on the e-invoice; the VAT stays as it is. Needs rounding enabled for your
-     * account ({@see ComplianceEnrollment::$invoiceRounding}); otherwise the API answers 422.
+     * Change an e-invoicing enrollment's settings; at least one, settings left out (null) stay as they are.
+     *
+     * $roundingAutoBalance: when your total differs from lines + VAT by up to ±0.99 and you send no
+     * roundingAmount, Taxora adds the difference as the rounding amount (BT-114) on the e-invoice; the
+     * VAT stays as it is. Needs rounding enabled for your account ({@see ComplianceEnrollment::$invoiceRounding}).
+     *
+     * $invoiceContact: the contact on your invoices (UBL cac:Contact), for enrollments that show
+     * {@see ComplianceEnrollment::$invoiceContact} (Norway). Only the keys you give change; null removes
+     * phone or contact_person, the email can only be replaced. Applies to invoices sent from then on.
+     *
+     * The API answers 422 when a setting is not available for the enrollment and 502 when the
+     * e-invoicing provider did not accept the contact (nothing was changed then).
+     *
+     * @param array{email?: string, phone?: string|null, contact_person?: string|null}|null $invoiceContact
      */
-    public function updateEnrollmentSettings(int $id, bool $roundingAutoBalance): ComplianceEnrollment
+    public function updateEnrollmentSettings(int $id, ?bool $roundingAutoBalance = null, ?array $invoiceContact = null): ComplianceEnrollment
     {
         $this->assertPositiveId($id, 'id');
+
+        $body = [];
+        if ($roundingAutoBalance !== null) {
+            $body['rounding_auto_balance'] = $roundingAutoBalance;
+        }
+        if ($invoiceContact !== null) {
+            $unknown = array_diff(array_keys($invoiceContact), ['email', 'phone', 'contact_person']);
+            if ($invoiceContact === [] || $unknown !== []) {
+                throw new InvalidArgumentException('invoiceContact takes email, phone and contact_person (at least one).');
+            }
+            $body['invoice_contact'] = $invoiceContact;
+        }
+        if ($body === []) {
+            throw new InvalidArgumentException('Give at least one setting to change.');
+        }
 
         $payload = $this->jsonSend(
             'PATCH',
             $this->uri('/compliance/enrollments/' . $id . '/settings'),
-            ['rounding_auto_balance' => $roundingAutoBalance],
+            $body,
             [200]
         );
 
