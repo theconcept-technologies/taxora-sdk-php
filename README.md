@@ -958,6 +958,22 @@ $tx = $client->eReporting()->createTransaction(
 );
 ```
 
+**Or just the name of the payment service:** `paymentMethod` also takes the names you know from Stripe and Adyen, e.g.
+`klarna`, `paypal`, `vipps`, `mobilepay`, `swish`, `twint`, `apple_pay`, `google_pay`, `amazon_pay`,
+`revolut_pay`, `ideal`, `bancontact`, `eps`, `p24`, `blik`, `trustly`, `afterpay_clearpay`, `riverty`, `billie`,
+`scalapay`, `alma`, `stripe`, `adyen`, `mollie`, `card`. The invoice then gets
+`online_payment` with the service's name as text ("Klarna"), so `paymentMethodText` can stay empty; a text you send
+wins. `sepa_debit` becomes `sepa_direct_debit`, `giftcard` becomes `other`. Upper/lower case does not matter. The API
+knows the list and answers an unknown name with a 422: use `ONLINE_PAYMENT` with `paymentMethodText` then.
+
+```php
+$tx = $client->eReporting()->createTransaction(
+    // … enrollment, invoice number, amounts, lines, buyer …
+    paymentMethod: 'klarna',   // same as ONLINE_PAYMENT + paymentMethodText: 'Klarna'
+    paidAmount: 119.00,
+);
+```
+
 ### 🇩🇪 E-Invoicing Germany (ZUGFeRD / XRechnung)
 
 Germany issues EN 16931 e-invoices (§ 14 UStG) for **domestic** buyers (seller and buyer

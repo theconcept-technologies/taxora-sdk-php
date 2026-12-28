@@ -16,6 +16,7 @@ use Taxora\Sdk\Enums\ComplianceEnrollmentStatus;
 use Taxora\Sdk\Enums\ComplianceService;
 use Taxora\Sdk\Enums\ComplianceTaxReportState;
 use Taxora\Sdk\Enums\ComplianceTransactionState;
+use Taxora\Sdk\Enums\ComplianceInvoicePaymentMeans;
 use Taxora\Sdk\Enums\ComplianceTransactionType;
 use Taxora\Sdk\Enums\Language;
 use Taxora\Sdk\Enums\PeppolLookupStatus;
@@ -652,6 +653,44 @@ final class EReportingEndpointTest extends TestCase
         $endpoint->updateTransaction(id: 5, taxAmountInTaxCurrency: 'abc');
     }
 
+    public function testPaymentServicesByNameNeedNoText(): void
+    {
+        $response = static fn (): Response => new Response(200, ['Content-Type' => 'application/json'], (string) json_encode(['success' => true, 'data' => self::transactionPayload()]));
+        $http = new SequenceHttpClient([$response(), $response(), $response(), $response(), $response(), $response(), $response()]);
+        $endpoint = $this->createEndpoint($http);
+        $create = static fn (ComplianceInvoicePaymentMeans|string|int|null $method, ?string $text = null): ComplianceTransaction => $endpoint->createTransaction(
+            enrollmentId: 12,
+            transactionType: ComplianceTransactionType::B2B_DOMESTIC_OUTBOUND,
+            invoiceNumber: 'SHOP-3',
+            invoiceDate: '2026-06-15',
+            subtotal: 100,
+            total: 120,
+            invoiceLines: [new ComplianceInvoiceLine(description: 'Item', quantity: 1, price: 100, taxes: [new ComplianceLineTax(name: 'VAT', percent: 20, category: 'S')])],
+            taxAmount: 20,
+            paymentMethod: $method,
+            paymentMethodText: $text,
+        );
+
+        $create('klarna');
+        $create(' bankTransfer_IBAN ');
+        $create('klarna', 'Klarna Rechnung');
+        $endpoint->updateTransaction(id: 5, paymentMethod: 'paypal');
+        // As before: our own names in any case, digits as provider ids, enum cases.
+        $create('Cash');
+        $create('58');
+        $create(ComplianceInvoicePaymentMeans::SEPA_DIRECT_DEBIT);
+
+        $sent = array_map(static function ($request): array {
+            $body = (array) json_decode((string) $request->getBody(), true);
+
+            return [$body['payment_method'] ?? null, $body['payment_method_text'] ?? null];
+        }, $http->requests);
+        self::assertSame([
+            ['klarna', null], ['bankTransfer_IBAN', null], ['klarna', 'Klarna Rechnung'], ['paypal', null],
+            ['cash', null], [58, null], ['sepa_direct_debit', null],
+        ], $sent);
+    }
+
     public function testCreateTransactionRefusesBadPaymentInputBeforeHttp(): void
     {
         $endpoint = $this->createEndpoint(new SequenceHttpClient([]));
@@ -662,7 +701,9 @@ final class EReportingEndpointTest extends TestCase
         ];
 
         foreach ([
-            ['paymentMethod' => 'paypal'],
+            ['paymentMethod' => ' '],
+            ['paymentMethod' => 'online_payment'],
+            ['paymentMethod' => ' Other '],
             ['paymentMethod' => \Taxora\Sdk\Enums\ComplianceInvoicePaymentMeans::OTHER],
             ['paidAmount' => -1],
         ] as $bad) {

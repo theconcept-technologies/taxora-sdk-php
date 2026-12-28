@@ -1815,8 +1815,9 @@ final class EReportingEndpoint
      * @param list<string> $allowed
      */
     /**
-     * Payment means as the API name ("online_payment"), or a raw provider id from older
-     * callers; online payment / other need a text; the paid amount must not be negative.
+     * Payment means as the API name ("online_payment"), a payment service by name ("klarna", "paypal";
+     * the API knows the list and fills in the text), or a raw provider id from older callers;
+     * online payment / other need a text; the paid amount must not be negative.
      *
      * @return array{0: int|string|null, 1: string|null}
      */
@@ -1826,13 +1827,15 @@ final class EReportingEndpoint
         float|int|string|null $paidAmount,
     ): array {
         $method = null;
+        $service = null;
         if ($paymentMethod instanceof ComplianceInvoicePaymentMeans) {
             $method = $paymentMethod;
         } elseif (is_string($paymentMethod) && !ctype_digit($paymentMethod)) {
-            $method = ComplianceInvoicePaymentMeans::tryFrom(strtolower(trim($paymentMethod)));
-            if ($method === null) {
+            $service = trim($paymentMethod);
+            $method = ComplianceInvoicePaymentMeans::tryFrom(strtolower($service));
+            if ($service === '') {
                 throw new InvalidArgumentException(sprintf(
-                    'paymentMethod must be one of "%s", got "%s".',
+                    'paymentMethod must be one of "%s" or the name of a payment service, got "%s".',
                     implode('", "', array_map(static fn (ComplianceInvoicePaymentMeans $m): string => $m->value, ComplianceInvoicePaymentMeans::cases())),
                     $paymentMethod
                 ));
@@ -1844,7 +1847,7 @@ final class EReportingEndpoint
 
         $value = $method !== null
             ? $method->value
-            : (is_int($paymentMethod) || is_string($paymentMethod) ? (int) $paymentMethod : null);
+            : $service ?? (is_int($paymentMethod) || is_string($paymentMethod) ? (int) $paymentMethod : null);
 
         if ($paidAmount !== null) {
             $this->assertAmount($paidAmount, 'paidAmount');

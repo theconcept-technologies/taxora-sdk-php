@@ -13,6 +13,9 @@ namespace Taxora\Sdk\Enums;
  * provider in `paymentMethodText`, plus `paidAmount` for what was already paid. Use the card
  * cases only when the card itself is the payment means you report (e.g. a card terminal).
  *
+ * `paymentMethod` also takes the provider's name as a string ('klarna', 'paypal', 'vipps', as Stripe and
+ * Adyen spell them): the API turns it into ONLINE_PAYMENT with that name as text.
+ *
  * For orders already paid, set `paidAmount`: the invoice then shows the amount as
  * prepaid and nothing as due.
  */
